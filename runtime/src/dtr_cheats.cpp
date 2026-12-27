@@ -28,7 +28,8 @@ PPC_EXTERN_FUNC(sub_8231CAB0);   // health -> f1, the full amount
 namespace
 {
     constexpr uint32_t kControl = 24, kHealth = 740, kFocus = 1504;
-    constexpr uint32_t kHumanTable = 0x8200AA08, kPlayerTable = 0x8200ACB0, kDogTable = 0x820149D0;
+    constexpr uint32_t kHumanTable = DTR_ADDR(0x8200AA08, 0x8200AB38), kPlayerTable = DTR_ADDR(0x8200ACB0, 0x8200ADD0),
+                       kDogTable = DTR_ADDR(0x820149D0, 0x82014D18), kCarriesSlot = DTR_ADDR(384, 380);
 
     float LoadF(uint8_t* base, uint32_t a)
     {
@@ -54,7 +55,7 @@ namespace
     void EndlessAmmo(PPCContext ctx, uint8_t* base, uint32_t who, bool on)
     {
         ctx.r3.u64 = who;
-        PPC_CALL_INDIRECT_FUNC(PPC_LOAD_U32(PPC_LOAD_U32(who) + 384));
+        PPC_CALL_INDIRECT_FUNC(PPC_LOAD_U32(PPC_LOAD_U32(who) + kCarriesSlot));
         if (!ctx.r3.u32)
             return;
         ctx.r4.u64 = 6;
@@ -75,7 +76,7 @@ namespace
     bool HasGun(PPCContext ctx, uint8_t* base, uint32_t who)
     {
         ctx.r3.u64 = who;
-        PPC_CALL_INDIRECT_FUNC(PPC_LOAD_U32(PPC_LOAD_U32(who) + 384));
+        PPC_CALL_INDIRECT_FUNC(PPC_LOAD_U32(PPC_LOAD_U32(who) + kCarriesSlot));
         if (!ctx.r3.u32)
             return false;
         uint32_t found[4] = {};

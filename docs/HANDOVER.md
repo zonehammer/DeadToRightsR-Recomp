@@ -46,10 +46,26 @@ game's "Save Folder" prompt does nothing: saves always go to `game/hdd`.
   `w_dlc_riot01_fetm.xen` in `d:\Packages`. Giving it the installed files was tried: loading stops in sub_82912048,
   because they hold classes the program doesn't have (chapter 5FB93691, D4326D90, EB76335D; Riot Control 71AEC420,
   247AEE0E, 2CCEBFD4, C7361B4C, B97BE7C0, DDB056FE, D4326D90) and newer versions of 54CC3BA6 and 867BD7AC. The online
-  leaderboards' file stops it in the same place. Title Update #1 (same media ID, 5ECF6978) adds them:
-  its default.xexp applies cleanly with XenonRecomp's patcher, and the updated program (image 0x1220000) has 5FB93691,
-  71AEC420, 247AEE0E and 2CCEBFD4, which the disc's lacks. Using it means recompiling the updated program and moving
-  every hook's address.
+  leaderboards' file stops it in the same place. They start in the game with Title Update #1 (next section).
 - "Videos at 30 FPS" counts only films that fill the screen (`VideoFillsScreen` in `fs.cpp`): the menu's backdrop and
   the screens in the levels are films too, and stay open.
 - 360 FPS runs at about 470 in the menu (a 240 Hz monitor); the game's speed goes by the clock. The other rates hold.
+
+## The title update build
+
+`tools/build.py --title-update [FILE]` (CMake `DTR_TU1`, define `GAME_DTR_TU1`) builds the disc's program with Title Update
+#1 (media ID 5ECF6978) into `build-tu1`, from `config/DTR_TU1_*.toml` and `generated/ppc_tu1`. `tools/title_update.py` takes
+`default.xexp` out of the player's package and checks it; XenonRecomp applies it and writes
+`game/title_update/default_tu1.xex`, which this build loads. Saves and DLC are in `game/hdd_tu1`, copied from `game/hdd` at
+the first start.
+
+- The updated program is 0x1220000 bytes, entry 82971500. 35,774 of the disc's 38,055 functions have the same code at another
+  address. Everybody's function table has one entry fewer before "what they carry" (slot 384 is 380); the other places the
+  hooks use inside objects are the same.
+- Hooks are written with the disc's addresses. `runtime/src/game.h` renames the functions, and `DTR_ADDR(disc, tu1)` gives
+  the data. **A new hook needs its line there**, or in this build it replaces an unrelated function.
+- sub_825E0A28 (hits) became the longer sub_826043E0, found through the same place in the function tables. The list fix
+  (sub_8263DE00) isn't needed: the updated program reads version 4.
+- The launcher's Add button gives a title update to Setup (`--update <folder> --repo <name> --extra <file>`), which builds
+  it. Setup, its `--play` and later updates use `build-tu1` once `game/title_update/default.xexp` is there.
+- The GitHub builds compile only the disc version; build this one by hand after changing a hook.

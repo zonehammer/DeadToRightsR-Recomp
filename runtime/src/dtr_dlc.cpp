@@ -11,7 +11,7 @@
 // files stay as they are. DTR_NO_DLC_FIX=1 leaves it out.
 #include "game.h"
 
-#if GAME_DTR
+#if GAME_DTR && !GAME_DTR_TU1   // the updated program knows version 4
 #include "log.h"
 #include "memory.h"
 

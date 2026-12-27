@@ -30,9 +30,10 @@
 namespace
 {
     using Clock = std::chrono::steady_clock;
-    constexpr uint32_t kConductor = 0x8300EBEC, kCamera = 444, kFov = 884;
-    constexpr uint32_t kPlayCamera = 0x8237FBF8;
-    constexpr uint32_t kFromHuman = 0x82253EC8, kFromDog = 0x822E2A20, kFromConductor = 0x8237C4B0;
+    constexpr uint32_t kConductor = DTR_ADDR(0x8300EBEC, 0x8303F0CC), kCamera = 444, kFov = 884;
+    constexpr uint32_t kPlayCamera = DTR_ADDR(0x8237FBF8, 0x82386240);
+    constexpr uint32_t kFromHuman = DTR_ADDR(0x82253EC8, 0x82254900), kFromDog = DTR_ADDR(0x822E2A20, 0x822E5778),
+                       kFromConductor = DTR_ADDR(0x8237C4B0, 0x823828B8);
     constexpr double kDeg = 3.14159265358979 / 180;
     Clock::time_point s_moved{};
 
@@ -71,7 +72,7 @@ PPC_FUNC(sub_82580AB8)
             dtr::Log("Look: turn %.2f tilt %.2f", LoadF(base, who + 1044) / kDeg, LoadF(base, who + 1040) / kDeg);
         }
         static const bool s_every = std::getenv("DTR_MOVE_LOG") != nullptr;   // where the camera is, each frame
-        if (const uint32_t c = PPC_LOAD_U32(0x8300EBEC); s_every && c)
+        if (const uint32_t c = PPC_LOAD_U32(kConductor); s_every && c)
             dtr::Log("Move: %.3f %.3f %.3f", LoadF(base, c + 848), LoadF(base, c + 852), LoadF(base, c + 856));
     }
     double dx = 0, dy = 0;

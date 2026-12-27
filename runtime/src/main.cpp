@@ -8,6 +8,7 @@
 // --log   log file. Default: dtr.log in the current folder.
 #include "../../launcher/gameart.h"
 #include "dtr_version.h"
+#include "game.h"
 #include <cstdlib>
 #include "kernel/fs.h"
 #include "kernel/init.h"
@@ -28,6 +29,7 @@
 #include <cstdio>
 #include <cstring>
 #include <filesystem>
+#include <fstream>
 #include <string>
 #include <vector>
 #include <algorithm>
@@ -66,7 +68,9 @@ static void BackUpSaves(const fs::path& hdd)
     auto collect = [&](const fs::path& dir, const fs::path& ini) {
         std::map<std::string, std::string> files;
         for (fs::recursive_directory_iterator it(dir, ec), end; it != end; it.increment(ec))
-            if (it->is_regular_file(ec))
+            if (it->is_directory(ec) && it.depth() == 0 && it->path().filename() == "00000002")
+                it.disable_recursion_pending();   // DLC: hundreds of MB, and the player has the package
+            else if (it->is_regular_file(ec))
                 files[fs::relative(it->path(), dir, ec).generic_string()] = read(it->path());
         if (fs::exists(ini, ec))
             files["achievements.ini"] = read(ini);
@@ -89,7 +93,10 @@ static void BackUpSaves(const fs::path& hdd)
     std::strftime(name, sizeof(name), "auto-%Y-%m-%d_%H-%M-%S", std::localtime(&t));
     fs::path dst = root / name;
     fs::create_directories(dst, ec);
-    fs::copy(saves, dst / "4E4D07F5", fs::copy_options::recursive, ec);
+    fs::create_directories(dst / "4E4D07F5", ec);
+    for (fs::directory_iterator it(saves, ec), end; it != end && !ec; it.increment(ec))
+        if (it->path().filename() != "00000002")
+            fs::copy(it->path(), dst / "4E4D07F5" / it->path().filename(), fs::copy_options::recursive, ec);
     if (fs::exists(hdd / "achievements.ini"))
         fs::copy_file(hdd / "achievements.ini", dst / "achievements.ini", ec);
     if (ec)
@@ -190,14 +197,55 @@ int main(int argc, char** argv)
     gameDir = fs::absolute(gameDir);
     dtr::gameart::Disc() = gameDir;   // the F1 menu's letters
     if (hddDir.empty())
-        hddDir = gameDir.parent_path() / "hdd";
+        hddDir = gameDir.parent_path() / (GAME_DTR_TU1 ? "hdd_tu1" : "hdd");
     hddDir = fs::absolute(hddDir);
+    fs::path xexPath = gameDir / "default.xex";
+#if GAME_DTR_TU1
+    // The Title Update build runs the updated executable, and keeps its saves in
+    // game/hdd_tu1 so the disc version's can't be changed by it. The first start
+    // copies the saves and the DLC over (each kind of content that isn't there yet:
+    // Setup may have put DLC there already).
+    xexPath = gameDir.parent_path() / "title_update" / "default_tu1.xex";
+    {
+        std::error_code ec;
+        const fs::path from = gameDir.parent_path() / "hdd" / "content", to = hddDir / "content";
+        const fs::path done = hddDir / "copied-from-disc-version.txt";
+        std::vector<fs::path> kinds;   // <title>/<content type>, or for DLC <title>/00000002/<package>
+        if (fs::exists(from, ec) && !fs::exists(done, ec))
+            for (auto& title : fs::directory_iterator(from, ec))
+                if (title.is_directory(ec))
+                    for (auto& kind : fs::directory_iterator(title.path(), ec))
+                    {
+                        const fs::path name = title.path().filename() / kind.path().filename();
+                        if (!fs::exists(to / name, ec))
+                            kinds.push_back(name);
+                        else if (kind.path().filename() == "00000002")
+                            for (auto& package : fs::directory_iterator(kind.path(), ec))
+                                if (!fs::exists(to / name / package.path().filename(), ec))
+                                    kinds.push_back(name / package.path().filename());
+                    }
+        for (auto& kind : kinds)
+        {
+            fs::create_directories((to / kind).parent_path(), ec);
+            fs::copy(from / kind, to / kind, fs::copy_options::recursive, ec);
+            Log("Title Update build: %s copied from %s to %s%s", kind.string().c_str(), from.string().c_str(),
+                to.string().c_str(), ec ? (" - FAILED: " + ec.message()).c_str() : "");
+        }
+        if (fs::exists(from, ec) && !fs::exists(done, ec))
+        {
+            fs::create_directories(hddDir, ec);
+            fs::copy_file(from.parent_path() / "achievements.ini", hddDir / "achievements.ini", fs::copy_options::skip_existing, ec);
+            std::ofstream(done) << "The disc version's saves and DLC (game/hdd) were copied here once.\n";
+        }
+        Log("Title Update build: Title Update #1, saves in %s", hddDir.string().c_str());
+    }
+#endif
 
     if (!g_mem.Init())
         return 1;
     os::InstallCrashHandler(g_mem.base, kGuestSize);
 
-    if (!LoadTitleModule(gameDir / "default.xex"))
+    if (!LoadTitleModule(xexPath))
         return 1;
 
     InitThreading(g_module.tlsSlotCount, g_module.tlsRawAddr, g_module.tlsDataSize, g_module.tlsRawSize);

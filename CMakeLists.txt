@@ -88,6 +88,14 @@ set(BUILD_SHARED_LIBS OFF)
 set(DTR_ROOT ${CMAKE_CURRENT_SOURCE_DIR})
 set(XR_DIR ${DTR_ROOT}/thirdparty/XenonRecomp)
 set(DTR_GENERATED_DIR ${DTR_ROOT}/generated/ppc)
+set(DTR_RECOMP_CONFIG DTR_config.toml)
+# The game with Title Update #1 applied (for the GAC Pack's missions), in a build folder
+# of its own next to the disc version's: tools/build.py --title-update.
+option(DTR_TU1 "Build the game with Title Update #1 applied" OFF)
+if(DTR_TU1)
+    set(DTR_GENERATED_DIR ${DTR_ROOT}/generated/ppc_tu1)
+    set(DTR_RECOMP_CONFIG DTR_TU1_config.toml)
+endif()
 
 # CI: build and link the whole runtime against a tiny stand-in for the generated
 # code (ci/stub_ppc), so Windows builds can be checked without any game files.
@@ -163,7 +171,7 @@ else()
     endif()
     add_custom_target(recompile
         COMMAND ${CMAKE_COMMAND} -E make_directory ${DTR_GENERATED_DIR}
-        COMMAND ${DTR_RECOMPILER} ${DTR_ROOT}/config/DTR_config.toml ${XR_DIR}/XenonUtils/ppc_context.h
+        COMMAND ${DTR_RECOMPILER} ${DTR_ROOT}/config/${DTR_RECOMP_CONFIG} ${XR_DIR}/XenonUtils/ppc_context.h
         WORKING_DIRECTORY ${DTR_ROOT}/config
         DEPENDS ${DTR_RECOMPILER_DEPENDS}
         COMMENT "Recompiling game/extracted/default.xex into generated/ppc (re-run CMake configure afterwards)"
@@ -193,7 +201,7 @@ if(WIN32)
     enable_language(RC)
     add_executable(DTRLauncher WIN32 launcher/launcher.cpp launcher/launcher.rc)
     set_target_properties(DTRLauncher PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/runtime)
-    target_compile_definitions(DTRLauncher PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN)
+    target_compile_definitions(DTRLauncher PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN $<$<BOOL:${DTR_TU1}>:GAME_DTR_TU1=1>)
     target_include_directories(DTRLauncher PRIVATE ${DTR_VERSION_INCLUDE} ${CMAKE_SOURCE_DIR}/runtime/src)
     file(GLOB DTR_MENU_ART CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/launcher/art/*.png ${CMAKE_CURRENT_SOURCE_DIR}/launcher/art/*.jpg)   # inside the exe (launcher.rc)
     target_link_libraries(DTRLauncher PRIVATE comctl32 comdlg32 shell32 winhttp advapi32 winmm ole32 windowscodecs uuid dxgi gdiplus)

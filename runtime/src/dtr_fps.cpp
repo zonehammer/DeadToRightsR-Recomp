@@ -28,8 +28,9 @@ namespace dtr::cheats { void Tick(PPCContext& ctx, uint8_t* base); }   // dtr_ch
 
 namespace
 {
-    constexpr uint32_t kRate = 0x8306CF3C, kStep = 0x8306CF94, kStep60 = 0x8306CF7C, kRate60 = 0x8306CF90;
-    constexpr uint32_t kTotal = 0x8306CF84, kTotal60 = 0x8306CF9C;
+    constexpr uint32_t kRate = DTR_ADDR(0x8306CF3C, 0x8309FEFC), kStep = DTR_ADDR(0x8306CF94, 0x8309FF54);
+    constexpr uint32_t kStep60 = DTR_ADDR(0x8306CF7C, 0x8309FF3C), kRate60 = DTR_ADDR(0x8306CF90, 0x8309FF50);
+    constexpr uint32_t kTotal = DTR_ADDR(0x8306CF84, 0x8309FF44), kTotal60 = DTR_ADDR(0x8306CF9C, 0x8309FF5C);
     std::atomic<double> s_gameSeconds{ 0 }, s_realSeconds{ 0 };
 
     float LoadF(uint8_t* base, uint32_t a)

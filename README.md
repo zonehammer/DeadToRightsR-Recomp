@@ -74,7 +74,9 @@ monitor, handheld PCs and Linux.
 
 **The GAC Pack (DLC)** can be added in the launcher (General, DLC, Add). GAC Armor Jack, Noir Mode, Stealth Shadow and
 Action Mode are in the main menu under Downloadable Content, Evidence locker. The two Case files, Assault on the 87th
-Precinct and Riot Control, don't start: they need parts of the game that aren't on the disc.
+Precinct and Riot Control, need the game's **Title Update #1** as well: add your own copy of the file with the same
+button (or in Setup). The game is then built again with it, in a folder of its own, with a copy of your saves, DLC and
+settings. The update is optional, and it isn't included here.
 
 Only the European / US disc with English, French, Spanish and Italian is supported (title ID 4E4D07F5).
 
@@ -114,6 +116,15 @@ saves and settings stay.
    `generated\ppc` and builds everything.
 3. Run `build\runtime\DTRLauncher.exe` (settings, then Play) or
    `build\runtime\DTRRecomp.exe`. Problems: include `dtr.log` (next to the exe).
+
+With your own copy of Title Update #1 (the package file, or a zip of it), this builds the updated game into
+`build-tu1`, next to the disc version (the file is only needed the first time):
+
+```bat
+python tools\build.py --title-update "D:\path\to\title update"
+```
+
+Its launcher is `build-tu1\runtime\DTRLauncher.exe`, and its saves are in `game\hdd_tu1`.
 
 ## How it works
 

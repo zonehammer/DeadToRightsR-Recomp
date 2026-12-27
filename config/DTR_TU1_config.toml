@@ -1,0 +1,89 @@
+# XenonRecomp config for Dead to Rights Retribution (Xbox 360) with Title Update #1. Title ID: 4E4D07F5.
+# Paths are relative to this file. Build the `recompile` target to run it.
+[main]
+file_path = "../game/extracted/default.xex"
+patch_file_path = "../game/title_update/default.xexp"
+patched_file_path = "../game/title_update/default_tu1.xex"
+out_directory_path = "../generated/ppc_tu1"
+switch_table_file_path = "DTR_TU1_switch_tables.toml"
+
+skip_lr = false
+skip_msr = false
+ctr_as_local = false
+xer_as_local = false
+reserved_as_local = false
+cr_as_local = false
+non_argument_as_local = false
+non_volatile_as_local = false
+
+# Register save/restore helpers (tools/find_helpers.py on the unpacked image; each pattern
+# matches once). 
+restgprlr_14_address = 0x82E605C0
+savegprlr_14_address = 0x82E60570
+restfpr_14_address   = 0x82E616AC
+savefpr_14_address   = 0x82E61660
+restvmx_14_address   = 0x82E62CF8
+savevmx_14_address   = 0x82E62A60
+restvmx_64_address   = 0x82E62D8C
+savevmx_64_address   = 0x82E62AF4
+
+# CRT setjmp/longjmp (MSVC CRT): setjmp stores f14 onwards at r3, longjmp loads them from r7.
+setjmp_address  = 0x82E65640
+longjmp_address = 0x82E65C10
+
+# Functions whose branches or switch tables leave the analyser's bounds, one entry per real function
+# (tools/find_leaf_bounds.py; see DTR_config.toml).
+functions = [
+    { address = 0x82222828, size = 0xAC },
+    { address = 0x822268C0, size = 0xDC },
+    { address = 0x8222A958, size = 0xC8 },
+    { address = 0x8229C9D0, size = 0xEC },
+    { address = 0x82373160, size = 0x88 },
+    { address = 0x823735B8, size = 0x6C },
+    { address = 0x8254E728, size = 0xD4 },
+    { address = 0x8255D158, size = 0xD0 },
+    { address = 0x82561520, size = 0x1F8 },
+    { address = 0x825619C0, size = 0x198 },
+    { address = 0x826360E8, size = 0x98 },
+    { address = 0x826487E8, size = 0x118 },
+    { address = 0x8266CCF8, size = 0x158 },
+    { address = 0x8266CF50, size = 0x320 },
+    { address = 0x826705A8, size = 0x13C },
+    { address = 0x82691C88, size = 0x60 },
+    { address = 0x826ACC18, size = 0x174 },
+    { address = 0x8272CE00, size = 0x5C },
+    { address = 0x827D8E88, size = 0x2A0 },
+    { address = 0x827E1F90, size = 0x160 },
+    { address = 0x82830BC8, size = 0x148 },
+    { address = 0x82830D10, size = 0x70 },
+    { address = 0x82830D80, size = 0x94 },
+    { address = 0x828326A8, size = 0x2F8 },
+    { address = 0x82834350, size = 0x2D8 },
+    { address = 0x828445C0, size = 0xA4 },
+    { address = 0x82847868, size = 0xC4 },
+    { address = 0x82856C68, size = 0x7C },
+    { address = 0x82890C28, size = 0x94 },
+    { address = 0x82899FF8, size = 0x1C0 },
+    { address = 0x828A30F0, size = 0x3E0 },
+    { address = 0x828A34D0, size = 0x3E8 },
+    { address = 0x828FB390, size = 0x190 },
+    { address = 0x828FB520, size = 0x1AC },
+    { address = 0x8295FFE8, size = 0xE4 },
+    { address = 0x829F1A20, size = 0x114 },
+    { address = 0x82A40268, size = 0x110 },
+    { address = 0x82AAF150, size = 0x80 },
+    { address = 0x82BACCB0, size = 0x68 },
+    { address = 0x82BACD18, size = 0x64 },
+    { address = 0x82BACD80, size = 0x5C },
+    { address = 0x82BACDE0, size = 0x198 },
+    { address = 0x82BACF78, size = 0x16C },
+    { address = 0x82D30830, size = 0x124 },
+    { address = 0x82D30A88, size = 0xD0 },
+    { address = 0x82E39058, size = 0xD4 },
+    { address = 0x82E79018, size = 0x100 },
+    { address = 0x82E8A928, size = 0xD8 },
+    { address = 0x82ECEE70, size = 0x1D4 },
+    { address = 0x82ED61E0, size = 0xF8 },
+    { address = 0x82EE91D8, size = 0x14C },
+    { address = 0x82F07B28, size = 0x174 },
+]

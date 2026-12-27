@@ -12,7 +12,7 @@
 #include "maintenance.h"
 #include "theme.h"
 #include "menu_ui.h"
-#include "stfs.h"
+#include "extras.h"
 #include <windows.h>
 #include <commdlg.h>
 #include <shlobj.h>
@@ -795,22 +795,21 @@ namespace
         return dtr::ui::PickFrom(s_window, list, dtr::ui::BelowValue(Item(buttonId)), TPM_LEFTALIGN);
     }
 
-    // ---- DLC ----
-    // Downloadable content goes in game\hdd\content\4E4D07F5\00000002, one folder
-    // per package (named as the package file), with its name for the game's
-    // menus beside it (<folder>.name, UTF-16). The game lists that folder when it
-    // starts. Packages (LIVE / PIRS / CON files) are unpacked there (stfs.h).
-    fs::path DlcFolder() { return s_hddDir / L"content" / L"4E4D07F5" / L"00000002"; }
+    // ---- DLC and the title update (extras.h) ----
+    void RunSetup(const std::wstring& arguments);
+    bool CanRunSetup();
 
+    // DLC packages are unpacked for the game to find when it starts. The title update
+    // is built into the game, so Setup rebuilds it with that.
     void AddDlc()
     {
         std::vector<wchar_t> buffer(32768, L'\0');
         OPENFILENAMEW ofn{ sizeof(ofn) };
         ofn.hwndOwner = s_window;
-        ofn.lpstrFilter = L"DLC packages (all files)\0*.*\0";
+        ofn.lpstrFilter = L"DLC packages and the title update (all files)\0*.*\0";
         ofn.lpstrFile = buffer.data();
         ofn.nMaxFile = DWORD(buffer.size());
-        ofn.lpstrTitle = L"Your Dead to Rights Retribution DLC packages (from your console's Content folder)";
+        ofn.lpstrTitle = L"Your Dead to Rights Retribution DLC packages or title update";
         ofn.Flags = OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST | OFN_ALLOWMULTISELECT | OFN_EXPLORER;
         if (!GetOpenFileNameW(&ofn))
             return;
@@ -824,56 +823,47 @@ namespace
 
         SetCursor(LoadCursorW(nullptr, IDC_WAIT));
         std::wstring added, problems;
-        std::error_code ec;
-        for (const fs::path& file : files)
+        fs::path titleUpdate;
+        for (const fs::path& path : files)
         {
-            dtr::stfs::Reader package(file);
-            std::wstring name = file.filename().wstring();
-            std::string why;
-            if (!package.Ok())
-                why = package.Info().error;
-            else if (package.Info().titleId != 0x4E4D07F5)
+            dtr::extras::File file = dtr::extras::Identify(path);
+            if (file.kind == dtr::extras::Kind::Dlc && dtr::extras::AddDlc(file, s_hddDir))
             {
-                char text[96];
-                std::snprintf(text, sizeof text, "it's for another game (title ID %08X)", package.Info().titleId);
-                why = text;
+                added += L"  \u2022 " + file.name + L"\n";
+                continue;
             }
-            else if (package.Info().contentType == 0x000B0000)
-                why = "it's a title update, which the recomp can't use (it's built from the disc's version)";
-            else if (package.Info().contentType != 0x00000002)
+            if (file.kind == dtr::extras::Kind::TitleUpdate)
             {
-                char text[96];
-                std::snprintf(text, sizeof text, "it isn't DLC (content type %08X)", package.Info().contentType);
-                why = text;
+#if GAME_DTR_TU1
+                file.why = L"the title update is already built into this game";
+#else
+                titleUpdate = path;
+                continue;
+#endif
             }
-            if (why.empty())
-            {
-                fs::path to = DlcFolder() / file.filename();
-                fs::remove_all(to, ec);
-                if (package.ExtractTo(to))
-                {
-                    std::u16string shown = package.Info().displayName;
-                    std::ofstream nameFile(DlcFolder() / (file.filename().wstring() + L".name"), std::ios::binary);
-                    for (char16_t c : shown)
-                        nameFile.put(char(c & 0xFF)).put(char(c >> 8));
-                    std::wstring title(shown.begin(), shown.end());
-                    added += L"  \u2022 " + (title.empty() ? name : title) + L"\n";
-                    continue;
-                }
-                why = package.Info().error;
-                fs::remove_all(to, ec);
-            }
-            problems += L"  \u2022 " + name + L": " + std::wstring(why.begin(), why.end()) + L"\n";
+            problems += L"  \u2022 " + file.name + L": " + file.why + L"\n";
         }
         SetCursor(LoadCursorW(nullptr, IDC_ARROW));
         std::wstring text;
         if (!added.empty())
             text += L"Added:\n" + added + L"\nStart the game (or restart it) to use it.";
+#if !GAME_DTR_TU1
+        if (!added.empty() && titleUpdate.empty())
+            text += L"\n\nThe GAC Pack's two missions also need the game's title update: add your copy of it here too.";
+#endif
         if (!problems.empty())
             text += std::wstring(text.empty() ? L"" : L"\n\n") + L"Not added:\n" + problems;
-        MessageBoxW(s_window, text.c_str(), L"Dead to Rights Retribution Launcher - DLC", added.empty() ? MB_ICONWARNING : MB_ICONINFORMATION);
+        if (!text.empty())
+            MessageBoxW(s_window, text.c_str(), L"Dead to Rights Retribution Launcher - DLC", added.empty() ? MB_ICONWARNING : MB_ICONINFORMATION);
+        if (!titleUpdate.empty() && CanRunSetup() &&
+            MessageBoxW(s_window,
+                        L"Rebuild the game with this title update?\n\nThe GAC Pack's missions (Assault on the 87th Precinct "
+                        L"and Riot Control) need it. The launcher closes, Setup checks the file, gets the latest version and "
+                        L"builds it (10-30 minutes), then the launcher opens again. Your saves, DLC and settings are copied "
+                        L"over, and the originals stay as they are. Close the game first.",
+                        L"Dead to Rights Retribution Launcher - Title update", MB_YESNO | MB_ICONQUESTION) == IDYES)
+            RunSetup(L" --extra \"" + titleUpdate.wstring() + L"\"");
     }
-
 
     void OpenSaves()
     {
@@ -962,10 +952,8 @@ namespace
 
     std::atomic<bool> s_updateAvailable{ false };
 
-    // Update now: Setup (built with the launcher) updates the source to the
-    // latest release and rebuilds. It runs from a copy, since the build replaces
-    // the programs in this folder, and the launcher closes so its exe can be replaced.
-    void UpdateNow()
+    // Whether this folder is one Setup can update; says so if it isn't.
+    bool CanRunSetup()
     {
         fs::path repo = s_dir.parent_path().parent_path();   // <repo>\build\runtime
         fs::path setup = s_dir / L"DTRSetup.exe";
@@ -978,20 +966,37 @@ namespace
                         L"Dead to Rights Retribution Launcher", MB_ICONINFORMATION);
             ShellExecuteW(s_window, L"open", L"https://github.com/zonehammer/DeadToRightsR-Recomp/releases/latest", nullptr,
                           nullptr, SW_SHOWNORMAL);
-            return;
+            return false;
         }
+        return true;
+    }
+
+    void UpdateNow()
+    {
+        if (!CanRunSetup())
+            return;
         if (MessageBoxW(s_window,
                         L"Update to the latest version?\n\nThe launcher closes, Setup downloads the new code and "
                         L"rebuilds (a few minutes, longer if the tools have to be downloaded again), then the launcher "
                         L"opens again. Your saves and settings stay. Close the game first.",
                         L"Dead to Rights Retribution Launcher", MB_YESNO | MB_ICONQUESTION) != IDYES)
             return;
+        RunSetup(L"");
+    }
+
+    // Setup (built with the launcher) updates the source to the latest release and
+    // rebuilds. It runs from a copy, since the build replaces the programs in this
+    // folder, and the launcher closes so its exe can be replaced.
+    void RunSetup(const std::wstring& arguments)
+    {
+        std::error_code ec;
+        const fs::path repo = s_dir.parent_path().parent_path(), setup = s_dir / L"DTRSetup.exe";
         SaveSettings();
         wchar_t tmp[MAX_PATH];
         GetTempPathW(MAX_PATH, tmp);
         fs::path copy = fs::path(tmp) / L"DTRSetup-update.exe";
         fs::copy_file(setup, copy, fs::copy_options::overwrite_existing, ec);
-        std::wstring cmd = L"\"" + copy.wstring() + L"\" --update \"" + repo.parent_path().wstring() + L"\"";
+        std::wstring cmd = L"\"" + copy.wstring() + L"\" --update \"" + repo.parent_path().wstring() + L"\" --repo \"" + repo.filename().wstring() + L"\"" + arguments;
         STARTUPINFOW si{ sizeof(si) };
         PROCESS_INFORMATION pi{};
         if (ec || !CreateProcessW(nullptr, cmd.data(), nullptr, nullptr, FALSE, 0, nullptr, tmp, &si, &pi))
@@ -1422,7 +1427,7 @@ namespace
               L"Each start copies the saves and achievements to game\\hdd\\save-backups; the last 10 are kept.");
         Button(kSaves, L"Saves", L"Manage", L"Open the saves folder, back your saves up, or import them from a backup, Xenia or another PC.");
         Button(kClearShaders, L"Clean up", L"Choose", L"Free up disk space, or clear the shader cache.");
-        Button(kAddDlc, L"DLC", L"Add", L"Installs your own downloadable content, from the package files on your console's drive.");
+        Button(kAddDlc, L"DLC and title update", L"Add", L"Your own DLC packages and title update. The GAC Pack's missions need the title update.");
 
         AddSection(L"Display", L"Window, resolution, field of view and V-Sync.");
         FillMonitors(AddRow(Kind::List, kMonitor, L"Monitor", L"The screen the game opens on."), ini.GetString("monitor", ""));
@@ -1662,7 +1667,8 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show)
     s_iniPath = s_dir / "dtr.ini";
     s_gameDir = FindGame();
     dtr::gameart::Disc() = s_gameDir;   // the game's own letters
-    s_hddDir = s_gameDir.empty() ? s_dir / "game" / "hdd" : s_gameDir.parent_path() / "hdd";
+    const char* hdd = GAME_DTR_TU1 ? "hdd_tu1" : "hdd";   // the title update build keeps its own (main.cpp)
+    s_hddDir = s_gameDir.empty() ? s_dir / "game" / hdd : s_gameDir.parent_path() / hdd;
     // First start (no dtr.ini yet): resolution and anti-aliasing to suit the
     // graphics card, rather than the same for every PC.
     std::wstring firstStartNote;
