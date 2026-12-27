@@ -1,17 +1,14 @@
-// Draws every button picture on one sheet, without the game (a raw RGBA file):
-//   clang++ -std=c++20 -O2 -I runtime/src tools/button_sheet.cpp -o button_sheet && button_sheet out.rgba
+// Draws every button picture on one sheet, without the game (a TGA file): one block of rows for
+// each style.
+//   clang++ -std=c++20 -O2 -I runtime/src tools/button_sheet.cpp -o button_sheet && button_sheet out.tga
 #include "dtr_prompt_icons.h"
 
 using namespace dtr::icons;
 
 int main(int argc, char** argv)
 {
-    static const struct { uint64_t hash; uint32_t w, h; } kAll[] = {
-        { 0x758D16BCF27AEBD7ull, 64, 64 },  { 0xE907E7B2220CA146ull, 64, 64 },  { 0x7A2F3D5B7EA05DEBull, 64, 64 },  { 0x9BCF40E783552CFDull, 64, 64 },
-        { 0x9CD007B6C830DF6Bull, 64, 64 },  { 0x147970DC9EEEE00Eull, 128, 64 }, { 0xC1B8D0621EF82983ull, 64, 128 }, { 0xE0136A39BD5482C0ull, 64, 128 },
-    };
-    constexpr int W = 2000, H = 1360, kScale = 3;
-    std::vector<uint8_t> out(size_t(W) * H * 4);
+    constexpr int W = 1600, H = 1500, kScale = 3;
+    std::vector<uint8_t> out(size_t(W) * H * 4, 0);
     auto put = [&](const Canvas& c, int x0, int y0) {
         for (int y = 0; y < c.h && y0 + y < H; y++)
             for (int x = 0; x < c.w && x0 + x < W; x++)
@@ -19,7 +16,9 @@ int main(int argc, char** argv)
     };
     auto keys = [](const char* pad, Label& l) {
         static const struct { const char *pad, *text; int mouse; } k[] = {
-            { "A", "SPC", 0 }, { "B", "E", 0 }, { "X", nullptr, 0 }, { "Y", nullptr, 1 }, { "DPAD_DOWN", "v", 0 }, { "LB", "SHFT", 0 }, { "LT", "Q", 0 }, { "RT", nullptr, 2 } };
+            { "A", "SPC", 0 }, { "B", "E", 0 }, { "X", "Q", 0 }, { "Y", nullptr, 1 }, { "DPAD_DOWN", "v", 0 }, { "DPAD_UP", "^", 0 }, { "DPAD_LEFT", "<", 0 }, { "DPAD_RIGHT", ">", 0 },
+            { "LB", "SHFT", 0 }, { "RB", "F", 0 }, { "LT", nullptr, 1 }, { "RT", nullptr, 0 }, { "START", "ESC", 0 }, { "BACK", "TAB", 0 }, { "MOVE", "WASD", 0 }, { "LOOK", nullptr, -1 },
+            { "MOVE_UP", "W", 0 }, { "MOVE_DOWN", "S", 0 }, { "MOVE_LEFT", "A", 0 }, { "MOVE_RIGHT", "D", 0 } };
         for (auto& e : k)
             if (!std::strcmp(e.pad, pad))
             {
@@ -30,24 +29,35 @@ int main(int argc, char** argv)
             }
         return false;
     };
+    int y = 0;
     for (int st = 0; st < 3; st++)
     {
-        int x = 0;
-        for (auto& b : kAll)
+        int x = 0, row = 0;
+        for (auto& b : kButtons)
         {
-            put(Draw(*Find(b.w, b.h, b.hash), Style(st), kScale, keys), x, st * 400);
-            x += b.w * kScale + 8;
+            const Canvas c = Draw(b, Style(st), b.w >= 128 ? 1 : kScale, keys);
+            if (c.w == 0)
+                continue;
+            if (x + c.w > W)
+                x = 0, y += row + 4, row = 0;
+            put(c, x, y);
+            x += c.w + 4, row = std::max(row, c.h);
         }
+        y += row + 12;
     }
     int x = 0;
     for (const char* n : { "A", "B", "X", "O", "LB", "RB", "L1", "R1", "F1", "ESC" })
         for (int h : { 28, 56 })
         {
             const Canvas c = ForMenu(n, h);
-            put(c, x, 1230);
+            put(c, x, y);
             x += c.w + 8;
         }
-    FILE* f = std::fopen(argc > 1 ? argv[1] : "sheet.rgba", "wb");
+    for (size_t i = 0; i < out.size(); i += 4)
+        std::swap(out[i], out[i + 2]);
+    const uint8_t head[18] = { 0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, uint8_t(W & 255), uint8_t(W >> 8), uint8_t(H & 255), uint8_t(H >> 8), 32, 0x28 };
+    FILE* f = std::fopen(argc > 1 ? argv[1] : "sheet.tga", "wb");
+    std::fwrite(head, 1, 18, f);
     std::fwrite(out.data(), 1, out.size(), f);
     std::fclose(f);
 }

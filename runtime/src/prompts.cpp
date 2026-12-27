@@ -31,7 +31,7 @@
 #if GAME_QT
 #include "qt_pad_picture.h"
 #endif
-#if GAME_AFRO
+#if GAME_DTR
 #include "dtr_prompt_icons.h"
 #include "dtr_words.h"
 #endif
@@ -699,7 +699,33 @@ namespace dtr::prompts
 #endif
 
 
-#if GAME_AFRO
+#if GAME_DTR
+    // DXT3: DXT5's colours, sixteen steps of transparency written out.
+    void DecodeDxt3(const uint8_t* lin, int w, int h, dtr::prompt_art::Rgba* px)
+    {
+        std::vector<uint8_t> colours(size_t(w / 4) * (h / 4) * 8);
+        for (size_t i = 0; i < colours.size() / 8; i++)
+            std::memcpy(&colours[i * 8], lin + i * 16 + 8, 8);
+        for (size_t i = 0; i < colours.size() / 8; i++)   // (never the mode with a hole)
+        {
+            uint8_t* c = &colours[i * 8];
+            if ((c[0] | c[1] << 8) <= (c[2] | c[3] << 8))
+            {
+                std::swap(c[0], c[2]), std::swap(c[1], c[3]);
+                for (int k = 4; k < 8; k++)
+                    c[k] ^= 0x55;
+                if (c[0] == c[2] && c[1] == c[3])
+                    c[4] = c[5] = c[6] = c[7] = 0;
+            }
+        }
+        dtr::prompt_art::DecodeDxt1(colours.data(), w, h, px);
+        for (int y = 0; y < h; y++)
+            for (int x = 0; x < w; x++)
+            {
+                const uint8_t* b = lin + (size_t(y / 4) * (w / 4) + x / 4) * 16 + (y % 4) * 2 + (x % 4) / 2;
+                px[size_t(y) * w + x].a = uint8_t((x % 2 ? *b >> 4 : *b & 15) * 17);
+            }
+    }
     namespace
     {
         // What a pad button is on the keyboard / mouse .
@@ -716,36 +742,39 @@ namespace dtr::prompts
             for (auto& p : kPad)
                 if (!std::strcmp(p.id, id))
                     return KeyboardLabel(p.sym, label);
+            if (!std::strncmp(id, "MOVE_", 5))   // one way only
+            {
+                std::string action = id;
+                for (auto& c : action)
+                    c = char(std::tolower(static_cast<unsigned char>(c)));
+                label.kind = dtr::prompt_art::Label::Kind::Text;
+                label.text = dtr::prompt_art::ShortKeyName(FirstKey(action.c_str()));
+                return !label.text.empty();
+            }
             return false;
         }
     }
 
-    Names NamesInUse()
+    // What Start is called ("Press START").
+    std::string StartName()
     {
-        switch (WantedArt())
-        {
-        case Art::Xbox: return { "LS", "LS", "START" };
-        case Art::PlayStation: return { "L", "L3", "OPTIONS" };
-        default: break;
-        }
-        // The keys, written out (a mouse button: "MOUSE 1").
-        auto key = [](const char* pad, const char* none) {
-            dtr::prompt_art::Label l;
-            if (!IconKey(pad, l))
-                return std::string(none);
-            if (l.kind == dtr::prompt_art::Label::Kind::Mouse)
-                return "MOUSE " + std::to_string(l.mouseButton + 1);
-            // The pictures' short names in full.
-            static const struct { const char *shown, *full; } kFull[] = {
-                { "ENT", "ENTER" }, { "SPC", "SPACE" }, { "SHFT", "SHIFT" }, { "BKSP", "BACKSPACE" }, { "DEL", "DELETE" }, { "INS", "INSERT" },
-                { "CAPS", "CAPS LOCK" }, { "PGUP", "PAGE UP" }, { "PGDN", "PAGE DOWN" }, { "ESCA", "ESC" }, { "<", "LEFT" }, { ">", "RIGHT" }, { "^", "UP" }, { "v", "DOWN" },
-            };
-            for (auto& f : kFull)
-                if (l.text == f.shown)
-                    return std::string(f.full);
-            return l.text;
+        const Art art = WantedArt();
+        if (art != Art::Keyboard)
+            return art == Art::PlayStation ? "OPTIONS" : "START";
+        dtr::prompt_art::Label l;
+        if (!IconKey("START", l))
+            return "START";
+        if (l.kind == dtr::prompt_art::Label::Kind::Mouse)
+            return "MOUSE " + std::to_string(l.mouseButton + 1);
+        // The pictures' short names in full.
+        static const struct { const char *shown, *full; } kFull[] = {
+            { "ENT", "ENTER" }, { "SPC", "SPACE" }, { "SHFT", "SHIFT" }, { "BKSP", "BACKSPACE" }, { "DEL", "DELETE" }, { "INS", "INSERT" },
+            { "CAPS", "CAPS LOCK" }, { "PGUP", "PAGE UP" }, { "PGDN", "PAGE DOWN" }, { "ESCA", "ESC" }, { "<", "LEFT" }, { ">", "RIGHT" }, { "^", "UP" }, { "v", "DOWN" },
         };
-        return { key("MOVE", "LS"), key("LTHUMB", "L3"), key("START", "START") };
+        for (auto& f : kFull)
+            if (l.text == f.shown)
+                return f.full;
+        return l.text;
     }
 
     // Dead to Rights Retribution's button pictures (dtr_prompt_icons.h), at 2 to 4 times their size.
@@ -753,7 +782,7 @@ namespace dtr::prompts
                        const uint8_t* data, uint32_t& scale, std::vector<uint8_t>* rgba)
     {
         static const bool s_off = std::getenv("DTR_NO_HD_TEXTURES") != nullptr;
-        if (s_off || format != 20 || !data || !((w == 64 && (h == 64 || h == 128)) || (w == 128 && h == 64)))
+        if (s_off || format != 19 || !data || w < 32 || w > 128 || h < 32 || h > 128)
             return false;
         std::vector<uint8_t> lin;
         uint64_t hash;
@@ -768,16 +797,17 @@ namespace dtr::prompts
             scale = uint32_t(std::clamp(dtr::options::RunningResolutionScale(), 2, 4));
             return true;
         }
-        if (!button)   // something else at that address now
+        const Art art = WantedArt();
+        const auto style = art == Art::Xbox ? dtr::icons::Style::Xbox : art == Art::PlayStation ? dtr::icons::Style::PlayStation : dtr::icons::Style::Keyboard;
+        if (button)
+            *rgba = std::move(dtr::icons::Draw(*button, style, int(scale), IconKey).px);
+        if (!button || rgba->empty())   // something else at that address now, or it stays as it is
         {
             std::vector<dtr::prompt_art::Rgba> px(size_t(w) * h);
-            dtr::prompt_art::DecodeDxt5(lin.data(), int(w), int(h), px.data());
+            DecodeDxt3(lin.data(), int(w), int(h), px.data());
             *rgba = std::move(dtr::icons::Enlarge(px, int(w), int(h), int(scale)).px);
             return true;
         }
-        const Art art = WantedArt();
-        const auto style = art == Art::Xbox ? dtr::icons::Style::Xbox : art == Art::PlayStation ? dtr::icons::Style::PlayStation : dtr::icons::Style::Keyboard;
-        *rgba = std::move(dtr::icons::Draw(*button, style, int(scale), IconKey).px);
         static const char* kArt[] = { "Xbox", "PlayStation", "keyboard / mouse" };
         dtr::Log("Prompts: %s - %s", button->pad, kArt[int(art)]);
         return true;
@@ -798,7 +828,7 @@ namespace dtr::prompts
             if (s_kinds.insert(uint64_t(format) << 40 | uint64_t(tiled) << 36 | w << 16 | h).second)
                 dtr::Log("Textures: format %u, %ux%u, %s, endian %u, pitch %u", format, w, h, tiled ? "tiled" : "linear", endian, pitch);
         }
-        if (w > 512 || h > 512)
+        if (w > 1024 || h > 1024)
             return;
         std::vector<uint8_t> lin;
         uint64_t hash;
@@ -819,6 +849,8 @@ namespace dtr::prompts
             dtr::prompt_art::DecodeDxt1(lin.data(), int(w), int(h), px.data());
         else if (format == 20)
             dtr::prompt_art::DecodeDxt5(lin.data(), int(w), int(h), px.data());
+        else if (format == 19)
+            DecodeDxt3(lin.data(), int(w), int(h), px.data());
         else
             return;
         char name[300];
@@ -846,7 +878,7 @@ namespace dtr::prompts
 #endif
 #if GAME_DTR
         DumpIcon(format, w, h, tiled, endian, pitch, data);
-        return false;
+        return ButtonTexture(format, w, h, tiled, endian, pitch, data, scale, rgba);
 #endif
 #if GAME_QT
         return DTRReplaceTexture(format, w, h, tiled, endian, pitch, data, scale, rgba);
@@ -1178,6 +1210,9 @@ namespace dtr::prompts
         if (!was.empty())
             dtr::renderer::RecheckTextures();
         was = now;
+#if GAME_DTR
+        dtr::words::SetStart(dtr::g_mem.base, StartName());
+#endif
     }
 }
 #endif
