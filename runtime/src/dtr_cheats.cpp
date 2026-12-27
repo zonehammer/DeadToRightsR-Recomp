@@ -1,33 +1,34 @@
-// Dead to Rights Retribution: the cheats and the strength of the game's own screen effects.
+// Dead to Rights: Retribution: the cheats.
 //
-// DTR's health and focus sit in his stats (player + 2004: +0 health, +4 focus), and only
-// sub_826620B8 and sub_826622E0 set them. Everybody's hits go through sub_82733960
-// (attacker, who is hit, how much).
+// Everybody is one kind of object: +24 is 1 when the player controls them, +740 their health,
+// +1504 their focus (the slow motion), and slot 384 of their function table gives what they carry.
+// Nearly all of it is the game's own: its level scripts use the same functions for scenes in
+// which nobody may die (faSetInvincibility) or run dry (FaSetInfiniteAmmo).
 #include "game.h"
 
-#if GAME_AFRO
+#if GAME_DTR
+#include "dtr_player.h"
 #include "log.h"
+#include "memory.h"
 #include "options.h"
 
 #include "ppc_context.h"
 
 #include <atomic>
+#include <chrono>
 #include <cmath>
 #include <cstdlib>
 #include <cstring>
 
-extern "C" void __imp__sub_826620B8(PPCContext& ctx, uint8_t* base);
-extern "C" void __imp__sub_826622E0(PPCContext& ctx, uint8_t* base);
-extern "C" void __imp__sub_82733960(PPCContext& ctx, uint8_t* base);
-extern "C" void __imp__sub_826FABA0(PPCContext& ctx, uint8_t* base);
-extern "C" void __imp__sub_826FB728(PPCContext& ctx, uint8_t* base);
-extern "C" void __imp__sub_827BB298(PPCContext& ctx, uint8_t* base);
-extern "C" void __imp__sub_827BB170(PPCContext& ctx, uint8_t* base);
+extern "C" void __imp__sub_825E0A28(PPCContext& ctx, uint8_t* base);
+extern "C" void __imp__sub_825C9BA8(PPCContext& ctx, uint8_t* base);
+void sub_82535F78(PPCContext& ctx, uint8_t* base);   // what they carry, weapon slot (6 = both), endless ammunition or not
+void sub_8231CAB0(PPCContext& ctx, uint8_t* base);   // health -> f1, the full amount
 
 namespace
 {
-    constexpr uint32_t kPlayer = 0x828E629C, kStats = 2004;
-    constexpr uint32_t kHealth = 640;   // of any character
+    constexpr uint32_t kControl = 24, kHealth = 740, kFocus = 1504;
+    constexpr uint32_t kHumanTable = 0x8200AA08, kPlayerTable = 0x8200ACB0, kDogTable = 0x820149D0;
 
     float LoadF(uint8_t* base, uint32_t a)
     {
@@ -36,12 +37,6 @@ namespace
         std::memcpy(&f, &u, 4);
         return f;
     }
-    void StoreF(uint8_t* base, uint32_t a, float f)
-    {
-        uint32_t u;
-        std::memcpy(&u, &f, 4);
-        PPC_STORE_U32(a, u);
-    }
 
     void Once(std::atomic<bool>& said, const char* what)
     {
@@ -49,129 +44,138 @@ namespace
             dtr::Log("Cheats: %s", what);
     }
 
-    uint32_t PlayerStats(uint8_t* base)
+    std::atomic<uint32_t> s_player{ 0 };
+    uint32_t s_ammoFor = 0;   // who was given endless ammunition
+
+    bool IsDog(uint8_t* base, uint32_t who) { return PPC_LOAD_U32(who) == kDogTable; }
+    bool Ours(uint8_t* base, uint32_t who) { return who && (PPC_LOAD_U32(who + kControl) == 1 || IsDog(base, who)); }
+
+    void EndlessAmmo(PPCContext ctx, uint8_t* base, uint32_t who, bool on)
     {
-        uint32_t player = PPC_LOAD_U32(kPlayer);
-        return player ? PPC_LOAD_U32(player + kStats) : 0;
+        ctx.r3.u64 = who;
+        PPC_CALL_INDIRECT_FUNC(PPC_LOAD_U32(PPC_LOAD_U32(who) + 384));
+        if (!ctx.r3.u32)
+            return;
+        ctx.r4.u64 = 6;
+        ctx.r5.u64 = on;
+        sub_82535F78(ctx, base);
+    }
+}
+
+uint32_t dtr::player::Current() { return s_player; }
+
+// Everybody's own update starts here (r3 = who).
+PPC_FUNC(sub_825C9BA8)
+{
+    const uint32_t who = ctx.r3.u32;
+    if (PPC_LOAD_U32(who + kControl) == 1)
+    {
+        if (s_player.exchange(who) != who)
+        {
+            dtr::Log("Player: %08X (functions at %08X)%s", who, PPC_LOAD_U32(who), IsDog(base, who) ? ", the dog" : "");
+            s_ammoFor = 0;
+        }
+        static std::atomic<bool> s_saidAmmo{ false }, s_saidFocus{ false };
+        if (!IsDog(base, who))
+        {
+            // Weapons picked up later need it as well.
+            static int s_wait = 0;
+            const bool want = dtr::options::InfiniteAmmo();
+            if (want && (s_ammoFor != who || --s_wait <= 0))
+            {
+                EndlessAmmo(ctx, base, who, true);
+                s_ammoFor = who;
+                s_wait = 15;
+                Once(s_saidAmmo, "endless ammunition is on");
+            }
+            else if (!want && s_ammoFor == who)
+            {
+                EndlessAmmo(ctx, base, who, false);
+                s_ammoFor = 0;
+            }
+        }
+        if (dtr::options::InfiniteGauge())
+            if (uint32_t focus = PPC_LOAD_U32(who + kFocus); focus && PPC_LOAD_U32(focus + 4))
+            {
+                // sub_82320030 adds to the charge, up to the most there is (+12), in the same place.
+                const uint32_t data = PPC_LOAD_U32(PPC_LOAD_U32(PPC_LOAD_U32(focus + 4) + 8) + 92);
+                if (data && LoadF(base, data + 792) < LoadF(base, focus + 12))
+                {
+                    PPC_STORE_U32(data + 792, PPC_LOAD_U32(focus + 12));
+                    Once(s_saidFocus, "the slow motion charge is kept full");
+                }
+            }
+    }
+    __imp__sub_825C9BA8(ctx, base);
+}
+
+// Every loss of health: r3 = who, f1 = how much, r5 = who did it, r8 = not 0: exactly that much.
+PPC_FUNC(sub_825E0A28)
+{
+    static std::atomic<bool> s_saidGod{ false }, s_saidHit{ false };
+    static const bool s_log = std::getenv("DTR_HIT_LOG") != nullptr;
+    const uint32_t who = ctx.r3.u32, by = ctx.r5.u32;
+    if (s_log)
+        dtr::Log("Hit: %08X (control %u) by %08X (control %u), %.2f, r6 %08X r7 %u r8 %u", who, PPC_LOAD_U32(who + kControl), by,
+                 by ? PPC_LOAD_U32(by + kControl) : 0, ctx.f1.f64, ctx.r6.u32, ctx.r7.u32, ctx.r8.u32);
+    if (ctx.f1.f64 > 0)
+    {
+        const bool ours = Ours(base, who);
+        if (ours && dtr::options::GodMode())
+        {
+            Once(s_saidGod, "no damage: a hit took no health");
+            return;
+        }
+        if (!ours && by && by != who && Ours(base, by) && dtr::options::OneHitKills())
+            if (uint32_t health = PPC_LOAD_U32(who + kHealth))
+            {
+                PPCContext c = ctx;
+                c.r3.u64 = health;
+                sub_8231CAB0(c, base);
+                if (c.f1.f64 > ctx.f1.f64)
+                {
+                    ctx.f1.f64 = c.f1.f64;
+                    ctx.r8.u64 = 1;
+                    Once(s_saidHit, "one-hit kills: a hit took all health");
+                }
+            }
+    }
+    __imp__sub_825E0A28(ctx, base);
+}
+
+// sub_825E4A30: +52 which chapter to start (0 the prologue), -1 for a level by its name at +53.
+extern "C" void __imp__sub_825E4A30(PPCContext& ctx, uint8_t* base);
+PPC_FUNC(sub_825E4A30)
+{
+    if (const uint32_t at = ctx.r3.u32)
+        dtr::Log("Chapter: %d \"%.40s\"", int8_t(PPC_LOAD_U8(at + 52)), reinterpret_cast<const char*>(base + at + 53));
+    __imp__sub_825E4A30(ctx, base);
+}
+
+// DTR_CHAPTER=n (tests): straight into chapter n from the title screen, DTR_CHAPTER_AT seconds
+// (12) after the start.
+namespace
+{
+    void StartChapter(PPCContext ctx, uint8_t* base)
+    {
+        static const char* s_want = std::getenv("DTR_CHAPTER");
+        if (!s_want)
+            return;
+        static const auto s_begin = std::chrono::steady_clock::now();
+        static const char* s_at = std::getenv("DTR_CHAPTER_AT");
+        static const double s_wait = s_at ? std::atof(s_at) : 12;
+        if (std::chrono::duration<double>(std::chrono::steady_clock::now() - s_begin).count() < s_wait)
+            return;
+        const uint32_t what = dtr::SystemAlloc(256);
+        PPC_STORE_U8(what + 52, uint8_t(std::atoi(s_want)));
+        s_want = nullptr;
+        ctx.r3.u64 = what;
+        sub_825E4A30(ctx, base);
     }
 }
 
 namespace dtr::cheats
 {
-    // Once a frame, from the main loop: focus is filled as well as kept.
-    void Tick(PPCContext& ctx, uint8_t* base)
-    {
-        if (!options::InfiniteGauge())
-            return;
-        if (uint32_t stats = PlayerStats(base))
-        {
-            ctx.r3.u64 = stats;
-            ctx.f1.f64 = 1.0e6;
-            ctx.r5.u64 = 0;
-            __imp__sub_826622E0(ctx, base);
-        }
-    }
-}
-
-PPC_FUNC(sub_826620B8)
-{
-    static std::atomic<bool> s_said{ false };
-    if (dtr::options::GodMode() && ctx.r3.u32 == PlayerStats(base) && ctx.f1.f64 < LoadF(base, ctx.r3.u32))
-    {
-        Once(s_said, "god mode, a hit took no health");
-        return;
-    }
-    __imp__sub_826620B8(ctx, base);
-}
-
-PPC_FUNC(sub_826622E0)
-{
-    static std::atomic<bool> s_said{ false };
-    if (dtr::options::InfiniteGauge() && ctx.r3.u32 == PlayerStats(base) && ctx.f1.f64 < LoadF(base, ctx.r3.u32 + 4))
-    {
-        Once(s_said, "infinite focus, focus stayed full");
-        return;
-    }
-    __imp__sub_826622E0(ctx, base);
-}
-
-PPC_FUNC(sub_82733960)
-{
-    static std::atomic<bool> s_said{ false };
-    static const bool s_log = std::getenv("DTR_HIT_LOG") != nullptr;
-    const uint32_t attacker = ctx.r3.u32, hit = ctx.r4.u32, player = PPC_LOAD_U32(kPlayer);
-    if (hit && hit != player && attacker == player && ctx.f1.f64 > 0 && dtr::options::OneHitKills())
-    {
-        float health = LoadF(base, hit + kHealth);
-        if (health > ctx.f1.f64)
-        {
-            ctx.f1.f64 = health;
-            Once(s_said, "one-hit kills, a hit took all of an enemy's health");
-        }
-    }
-    if (s_log && hit)
-        dtr::Log("Hit: %08X -> %08X (player %08X) %.2f of %.2f / %.2f", attacker, hit, player, ctx.f1.f64,
-                  LoadF(base, hit + kHealth), LoadF(base, hit + kHealth + 4));
-    __imp__sub_82733960(ctx, base);
-}
-
-// ---- Screen effects ----
-// Every frame the game works out one block of settings (828B0D20) and draws depth of field with
-// sub_826FABA0 and the rest with sub_826FB728. The block is made anew for the next frame.
-namespace
-{
-    constexpr uint32_t kBloomPicture = 12, kBloomGlow = 16, kDofLevel = 112;
-
-    void ScaleEffects(uint8_t* base, uint32_t block)
-    {
-        static std::atomic<bool> s_logged{ false };
-        const float bloom = dtr::options::Bloom() / 100.0f, dof = dtr::options::DofStrength() / 100.0f;
-        const float glow = LoadF(base, block + kBloomGlow), level = LoadF(base, block + kDofLevel);
-        if (!s_logged.exchange(true))
-            dtr::Log("Effects: bloom %.2f x %.2f, depth of field %.2f x %.2f", glow, bloom, level, dof);
-        if (bloom != 1)
-        {
-            // The glow lights the whole picture too: what is taken from it goes to the picture itself.
-            StoreF(base, block + kBloomGlow, glow * bloom);
-            StoreF(base, block + kBloomPicture, LoadF(base, block + kBloomPicture) + glow * (1 - bloom) * 0.8f);
-        }
-        if (dof != 1)
-            StoreF(base, block + kDofLevel, level * dof);
-    }
-    bool s_scaled = false;   // render thread only
-}
-
-PPC_FUNC(sub_826FABA0)
-{
-    ScaleEffects(base, ctx.r7.u32);
-    s_scaled = true;
-    __imp__sub_826FABA0(ctx, base);
-}
-
-PPC_FUNC(sub_826FB728)
-{
-    if (!s_scaled)
-        ScaleEffects(base, ctx.r7.u32);
-    s_scaled = false;
-    __imp__sub_826FB728(ctx, base);
-}
-
-// The camera shakes by f1, f2 and f3 for f4 seconds.
-static void ScaleShake(PPCContext& ctx)
-{
-    const double share = dtr::options::ShakeStrength() / 100.0;
-    ctx.f1.f64 = float(ctx.f1.f64 * share);
-    ctx.f2.f64 = float(ctx.f2.f64 * share);
-    ctx.f3.f64 = float(ctx.f3.f64 * share);
-}
-PPC_FUNC(sub_827BB298)
-{
-    ScaleShake(ctx);
-    __imp__sub_827BB298(ctx, base);
-}
-PPC_FUNC(sub_827BB170)
-{
-    ScaleShake(ctx);
-    __imp__sub_827BB170(ctx, base);
+    void Tick(PPCContext& ctx, uint8_t* base) { StartChapter(ctx, base); }
 }
 #endif

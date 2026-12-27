@@ -307,7 +307,7 @@ namespace dtr::prompts
                     hash = (hash ^ b) * 0x100000001b3ull;
                 return true;
             }
-            if (!data || !tiled || w > 1024 || h > 1024 || w % 4 || h % 4 || (format != 18 && format != 19 && format != 20))
+            if (!data || (!tiled && !GAME_DTR) || w > 1024 || h > 1024 || w % 4 || h % 4 || (format != 18 && format != 19 && format != 20))
                 return false;
             unsigned bpbLog2 = format == 18 ? 3 : 4;
             uint32_t bs = 1u << bpbLog2, bw = w / 4, bh = h / 4;
@@ -315,7 +315,7 @@ namespace dtr::prompts
             for (uint32_t y = 0; y < bh; y++)
                 for (uint32_t x = 0; x < bw; x++)
                 {
-                    const uint8_t* s = data + Tiled2D(x, y, pitch, bpbLog2);
+                    const uint8_t* s = data + (tiled ? Tiled2D(x, y, pitch, bpbLog2) : (y * pitch + x) * bs);
                     uint8_t* d = &lin[(y * bw + x) * bs];
                     for (uint32_t i = 0; i < bs; i += 2)
                     {
@@ -784,6 +784,58 @@ namespace dtr::prompts
     }
 #endif
 
+#if GAME_DTR
+    // DTR_DUMP_ICONS=<folder>: every small picture once, as <format>_<w>x<h>_<hash>.tga.
+    void DumpIcon(uint32_t format, uint32_t w, uint32_t h, bool tiled, uint32_t endian, uint32_t pitch, const uint8_t* data)
+    {
+        static const char* s_dir = std::getenv("DTR_DUMP_ICONS");
+        if (!s_dir)
+            return;
+        {
+            static std::unordered_set<uint64_t> s_kinds;
+            static std::mutex s_kindLock;
+            std::lock_guard lock(s_kindLock);
+            if (s_kinds.insert(uint64_t(format) << 40 | uint64_t(tiled) << 36 | w << 16 | h).second)
+                dtr::Log("Textures: format %u, %ux%u, %s, endian %u, pitch %u", format, w, h, tiled ? "tiled" : "linear", endian, pitch);
+        }
+        if (w > 512 || h > 512)
+            return;
+        std::vector<uint8_t> lin;
+        uint64_t hash;
+        if (!LinearBlocks(format, w, h, tiled, endian, pitch, data, lin, hash))
+            return;
+        static std::unordered_set<uint64_t> s_done;
+        static std::mutex s_mutex;
+        {
+            std::lock_guard lock(s_mutex);
+            if (!s_done.insert(hash).second)
+                return;
+        }
+        std::vector<dtr::prompt_art::Rgba> px(size_t(w) * h);
+        if (format == 6)
+            for (size_t i = 0; i < px.size(); i++)
+                px[i] = { lin[i * 4 + 2], lin[i * 4 + 1], lin[i * 4], lin[i * 4 + 3] };
+        else if (format == 18)
+            dtr::prompt_art::DecodeDxt1(lin.data(), int(w), int(h), px.data());
+        else if (format == 20)
+            dtr::prompt_art::DecodeDxt5(lin.data(), int(w), int(h), px.data());
+        else
+            return;
+        char name[300];
+        std::snprintf(name, sizeof(name), "%s/%u_%ux%u_%016llX.tga", s_dir, format, w, h, static_cast<unsigned long long>(hash));
+        if (FILE* f = std::fopen(name, "wb"))
+        {
+            const uint8_t head[18] = { 0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, uint8_t(w), uint8_t(w >> 8), uint8_t(h), uint8_t(h >> 8), 32, 0x28 };
+            std::fwrite(head, 1, 18, f);
+            for (auto& p : px)
+            {
+                const uint8_t o[4] = { p.b, p.g, p.r, p.a };
+                std::fwrite(o, 1, 4, f);
+            }
+            std::fclose(f);
+        }
+    }
+#endif
     bool ReplaceTexture(uint32_t format, uint32_t w, uint32_t h, bool tiled, uint32_t endian, uint32_t pitch,
                         const uint8_t* data, uint32_t& scale, std::vector<uint8_t>* rgba)
     {
@@ -791,6 +843,10 @@ namespace dtr::prompts
         if (custom::Replace(format, w, h, tiled, pitch, data, scale, rgba))
             return true;
         return ButtonTexture(format, w, h, tiled, endian, pitch, data, scale, rgba);
+#endif
+#if GAME_DTR
+        DumpIcon(format, w, h, tiled, endian, pitch, data);
+        return false;
 #endif
 #if GAME_QT
         return DTRReplaceTexture(format, w, h, tiled, endian, pitch, data, scale, rgba);

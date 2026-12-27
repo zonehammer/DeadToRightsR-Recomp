@@ -1,9 +1,9 @@
 #pragma once
+#include <cstdint>
 #include <string>
 
-namespace dtr::prompts
+namespace dtr::words
 {
-    // What the left stick, its click and Start are called on the controller or keyboard in use.
-    struct Names { std::string stick, press, start; };
-    Names NamesInUse();
+    // What Start is called on the controller or keyboard in use ("Press START").
+    void SetStart(uint8_t* base, const std::string& name);
 }

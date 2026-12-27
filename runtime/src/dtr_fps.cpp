@@ -1,19 +1,20 @@
-// Dead to Rights Retribution: frame rate and game speed.
+// Dead to Rights: Retribution: frame rate and game speed.
 //
-// The game was made for 30 FPS and moves on by the same step every frame, whatever the time
-// taken: the main loop (sub_826A0AE8) measures the frame (828B1BF0), holds it between 1/59.94 and
-// 1/15 s (828B1C08), and then divides the time out again by half the refresh rate (828B1414):
-//     step (828B1C04) = 828B1C08 * time scales * 828B1BEC / (0.5 * 828B1414 * 828B1C08)
-// which is always 1/30 s. At 60 FPS everything would run twice as fast. With 2 / 828B1C08 in
-// place of the refresh rate the step is the time of the frame itself; slow motion (focus) and
-// the time scales stay. sub_826E3060 is called right after the limits, sub_826864A8 (which
-// updates everything) right after the step.
+// The game goes by the clock. Its main loop (sub_8291E168) ends every frame in sub_828A4828 (the
+// main object), which measures the frame and leaves behind
+//     8306CF3C  frames a second as measured
+//     8306CF94  the step in seconds, no longer than the slowest rate allows, times the game's scale
+//     8306CF7C  the same step in 60ths of a second,  8306CF90 the measured rate over 60
+//     8306CF84  all steps so far in seconds,         8306CF9C all steps so far in 60ths
+// so any frame rate runs at the right speed. What is done here: the measured time wobbles by a
+// millisecond while pictures are shown evenly, which makes everything that moves tremble a
+// little; near the wanted rate the game moves on by the even step instead, and the difference is
+// made up bit by bit.
 #include "game.h"
 
-#if GAME_AFRO
+#if GAME_DTR
 #include "log.h"
 #include "options.h"
-#include "os.h"
 #include "gpu/renderer.h"
 
 #include "ppc_context.h"
@@ -27,12 +28,9 @@ namespace dtr::cheats { void Tick(PPCContext& ctx, uint8_t* base); }   // dtr_ch
 
 namespace
 {
+    constexpr uint32_t kRate = 0x8306CF3C, kStep = 0x8306CF94, kStep60 = 0x8306CF7C, kRate60 = 0x8306CF90;
+    constexpr uint32_t kTotal = 0x8306CF84, kTotal60 = 0x8306CF9C;
     std::atomic<double> s_gameSeconds{ 0 }, s_realSeconds{ 0 };
-
-    constexpr uint32_t kRealTime = 0x828B1BF0, kFrameTime = 0x828B1C08;
-    constexpr uint32_t kRefreshRate = 0x828B1414, kStep = 0x828B1C04;
-    float s_refreshRate = 0;   // the game's, while ours is in its place
-    constexpr uint32_t kFromMainLoop = 0x826A0C18;
 
     float LoadF(uint8_t* base, uint32_t a)
     {
@@ -49,62 +47,41 @@ namespace
     }
 }
 
-extern "C" void __imp__sub_826864A8(PPCContext& ctx, uint8_t* base);
-extern "C" void __imp__sub_826E3060(PPCContext& ctx, uint8_t* base);
-PPC_FUNC(sub_826E3060)
+extern "C" void __imp__sub_828A4828(PPCContext& ctx, uint8_t* base);
+PPC_FUNC(sub_828A4828)
 {
-    const bool main = uint32_t(ctx.lr) == kFromMainLoop;
-    if (main)
-    {
-        static const bool s_off = std::getenv("DTR_NO_FPS_UNLOCK") != nullptr;
-        static std::atomic<bool> s_logged{ false };
-        float real = LoadF(base, kRealTime);
-        if (!s_off && std::isfinite(real) && real > 0.0005f && real < LoadF(base, kFrameTime))
-        {
-            StoreF(base, kFrameTime, real);
-            if (!s_logged.exchange(true))
-                dtr::Log("Frame rate: the game's shortest frame time is lifted (first frame of %.2f ms)", real * 1000);
-        }
-        if (float used = LoadF(base, kFrameTime); !s_off && used > 0)
-        {
-            // Frames are shown evenly, but the time measured between them wobbles by a
-            // millisecond: near the frame rate wanted, move on by the even step and make up
-            // the difference bit by bit, or everything that moves trembles a little.
-            static const bool s_raw = std::getenv("DTR_OLD_PACING") != nullptr;
-            static float s_owed = 0;
-            const float fps = dtr::options::PacedFps() > 0 ? dtr::options::PacedFps() : float(dtr::options::Fps());
-            const float even = fps > 0 ? 1 / fps : 0;
-            if (!s_raw && even > 0 && std::abs(used - even) < even * 0.45f)
-            {
-                s_owed += used - even;
-                const float back = s_owed * 0.05f;
-                s_owed -= back;
-                used = even + back;
-                StoreF(base, kFrameTime, used);
-            }
-            else
-                s_owed = 0;
-            dtr::renderer::NotePace(0, used * 1000);
-            s_refreshRate = LoadF(base, kRefreshRate);
-            if (s_refreshRate > 0)
-                StoreF(base, kRefreshRate, 2 / used);
-        }
-        s_realSeconds = s_realSeconds + real;
-        PPCContext saved = ctx;
-        dtr::cheats::Tick(saved, base);
-    }
-    __imp__sub_826E3060(ctx, base);
-}
+    __imp__sub_828A4828(ctx, base);
 
-PPC_FUNC(sub_826864A8)
-{
-    if (s_refreshRate > 0)
+    static const bool s_raw = std::getenv("DTR_OLD_PACING") != nullptr;
+    const float rate = LoadF(base, kRate);
+    if (!(rate > 0) || !std::isfinite(rate))
+        return;
+    const float real = 1 / rate;
+    float used = real;
+    static float s_owed = 0;
+    const float fps = dtr::options::PacedFps() > 0 ? dtr::options::PacedFps() : float(dtr::options::Fps());
+    const float even = fps > 0 ? 1 / fps : 0;
+    if (!s_raw && even > 0 && std::fabs(real - even) < even * 0.45f)
     {
-        StoreF(base, kRefreshRate, s_refreshRate);
-        s_refreshRate = 0;
+        s_owed += real - even;
+        const float back = s_owed * 0.05f;
+        s_owed -= back;
+        used = even + back;
+        const float k = used / real, step = LoadF(base, kStep), step60 = LoadF(base, kStep60);
+        StoreF(base, kStep, step * k);
+        StoreF(base, kStep60, step60 * k);
+        StoreF(base, kRate, rate / k);
+        StoreF(base, kRate60, LoadF(base, kRate60) / k);
+        StoreF(base, kTotal, LoadF(base, kTotal) + step * (k - 1));
+        StoreF(base, kTotal60, LoadF(base, kTotal60) + step60 * (k - 1));
     }
+    else
+        s_owed = 0;
+    dtr::renderer::NotePace(0, used * 1000);
+    s_realSeconds = s_realSeconds + real;
     s_gameSeconds = s_gameSeconds + LoadF(base, kStep);
-    __imp__sub_826864A8(ctx, base);
+    PPCContext saved = ctx;
+    dtr::cheats::Tick(saved, base);
 }
 
 namespace dtr::options
