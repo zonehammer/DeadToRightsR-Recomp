@@ -46,8 +46,10 @@ game's "Save Folder" prompt does nothing: saves always go to `game/hdd`.
   `w_dlc_riot01_fetm.xen` in `d:\Packages`. Giving it the installed files was tried: loading stops in sub_82912048,
   because they hold classes the program doesn't have (chapter 5FB93691, D4326D90, EB76335D; Riot Control 71AEC420,
   247AEE0E, 2CCEBFD4, C7361B4C, B97BE7C0, DDB056FE, D4326D90) and newer versions of 54CC3BA6 and 867BD7AC. The online
-  leaderboards' file stops it in the same place. They were probably added by a title update, which nobody here has
-  yet. Using one means recompiling the updated program and moving every hook's address.
+  leaderboards' file stops it in the same place. Title Update #1 (same media ID, 5ECF6978) adds them:
+  its default.xexp applies cleanly with XenonRecomp's patcher, and the updated program (image 0x1220000) has 5FB93691,
+  71AEC420, 247AEE0E and 2CCEBFD4, which the disc's lacks. Using it means recompiling the updated program and moving
+  every hook's address.
 - "Videos at 30 FPS" counts only films that fill the screen (`VideoFillsScreen` in `fs.cpp`): the menu's backdrop and
   the screens in the levels are films too, and stay open.
 - 360 FPS runs at about 470 in the menu (a 240 Hz monitor); the game's speed goes by the clock. The other rates hold.
