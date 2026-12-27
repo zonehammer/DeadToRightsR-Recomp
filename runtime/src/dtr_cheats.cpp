@@ -22,8 +22,8 @@
 
 extern "C" void __imp__sub_825E0A28(PPCContext& ctx, uint8_t* base);
 extern "C" void __imp__sub_825C9BA8(PPCContext& ctx, uint8_t* base);
-void sub_82535F78(PPCContext& ctx, uint8_t* base);   // what they carry, weapon slot (6 = both), endless ammunition or not
-void sub_8231CAB0(PPCContext& ctx, uint8_t* base);   // health -> f1, the full amount
+PPC_EXTERN_FUNC(sub_82535F78);   // what they carry, weapon slot (6 = both), endless ammunition or not
+PPC_EXTERN_FUNC(sub_8231CAB0);   // health -> f1, the full amount
 
 namespace
 {
