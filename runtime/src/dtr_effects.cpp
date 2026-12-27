@@ -65,10 +65,6 @@ PPC_FUNC(sub_822903D0)
         if (which == 2)
             ctx.f1.f64 = Scaled(had, 0, dtr::options::DofStrength());
         break;
-    case kCorners:    // 5 how dark
-        if (which == 5)
-            ctx.f1.f64 = Scaled(had, 0, dtr::options::ShadeStrength());
-        break;
     default: break;
     }
     if (s_log)

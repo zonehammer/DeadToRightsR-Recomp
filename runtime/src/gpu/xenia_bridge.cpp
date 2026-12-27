@@ -2184,7 +2184,7 @@ namespace
 #if GAME_DTR
                 {
                     using namespace dtr::options;
-                    const Effects was{ Bloom(), MotionStrength(), DofStrength(), ShadeStrength(), ColourStrength(), ShakeStrength() };
+                    const Effects was{ Bloom(), MotionStrength(), DofStrength(), ColourStrength(), ShakeStrength() };
                     Effects e = was;
                     Row("Glow", "The glow round bright things. 100% is the game's own.");
                     Slider("##glow", &e.glow, 0, 100, "%d%%");
@@ -2192,8 +2192,6 @@ namespace
                     Slider("##motion", &e.motion, 0, 100, "%d%%");
                     Row("Distance blur", "How blurred things far away are. 100% is the game's own.");
                     Slider("##distance", &e.distance, 0, 100, "%d%%");
-                    Row("Corner shading", "The soft darkening in corners and creases. 100% is the game's own.");
-                    Slider("##shade", &e.shade, 0, 100, "%d%%");
                     Row("Colour effects", "The colours of Shadow's eyes, focus mode and story moments. 100% is the game's own.");
                     Slider("##coloureffects", &e.colour, 0, 100, "%d%%");
                     Row("Camera shake", "How much hits and explosions shake the camera. 100% is the game's own.");

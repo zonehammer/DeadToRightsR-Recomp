@@ -73,8 +73,7 @@ namespace dtr::options
     int ShakeStrength();
     int MotionStrength();
     int ColourStrength();
-    int ShadeStrength();   // the darkening in corners and creases
-    struct Effects { int glow, motion, distance, shade, colour, shake; };
+    struct Effects { int glow, motion, distance, colour, shake; };
     void SetEffects(const Effects& e);
     bool OneHitKills();
     void SetOneHitKills(bool v);
