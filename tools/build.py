@@ -82,8 +82,11 @@ def download_llvm_mingw(dest):
     api = "https://api.github.com/repos/mstorsjo/llvm-mingw/releases/latest"
     tmp = dest + ".part"
     archive = dest + ".zip"
+    headers = {"User-Agent": "build.py"}
+    if os.environ.get("GH_TOKEN"):   # GitHub's own builds: its computers share the limit for nameless requests
+        headers["Authorization"] = "Bearer " + os.environ["GH_TOKEN"]
     try:
-        with urllib.request.urlopen(urllib.request.Request(api, headers={"User-Agent": "build.py"}), timeout=60) as r:
+        with urllib.request.urlopen(urllib.request.Request(api, headers=headers), timeout=60) as r:
             assets = json.load(r)["assets"]
         url = next(a["browser_download_url"] for a in assets
                    if re.fullmatch(r"llvm-mingw-[0-9]+-ucrt-x86_64\.zip", a["name"]))
