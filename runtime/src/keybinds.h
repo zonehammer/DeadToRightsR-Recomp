@@ -43,23 +43,24 @@ namespace dtr::keybinds
         { "dpad_left", "Left: night vision", "LEFT, N" },
         { "dpad_right", "D-pad right", "RIGHT" },
 #else
-        // What each does is from the game's own tips and techniques list.
-        { "a", "A: jump, select", "SPACE" },
-        { "b", "B: kick, go back", "F, ESC" },
-        { "x", "X: light attack", "J" },
-        { "y", "Y: heavy attack", "K" },
-        { "lb", "LB: over focus", "Q" },
-        { "rb", "RB", "R" },
-        { "lt", "LT: focus (hold)", "LSHIFT" },
-        { "rt", "RT: block (hold)", "E, LCTRL" },
-        { "lthumb", "L3: dash", "C" },
+        // What each does is from the game's own controls pages.
+        { "a", "A: cover, select", "SPACE" },
+        { "b", "B: strong strike, back", "E, BACKSPACE" },
+        { "x", "X: block, dash", "F, LCTRL" },
+        { "y", "Y: fast strike", "G" },
+        { "lb", "LB: focus mode", "Q" },
+        { "rb", "RB: reload, pick up", "R" },
+        { "lt", "LT: aim, sneak", "Z" },
+        { "rt", "RT: shoot, sprint", "X" },
+        { "lthumb", "L3", "C" },
         { "rthumb", "R3", "V" },
-        { "start", "Start: pause", "ENTER, P" },
-        { "back", "Back: techniques", "TAB, BACKSPACE" },
-        { "dpad_up", "D-pad up", "UP, 1" },
-        { "dpad_down", "Down: compass", "DOWN, 3" },
-        { "dpad_left", "D-pad left", "LEFT, 2" },
-        { "dpad_right", "D-pad right", "RIGHT, 4" },
+        { "start", "Start: pause", "ENTER, ESC, P" },
+        { "back", "Back: objectives", "TAB" },
+        { "dpad_up", "Up: command Shadow", "UP, 1" },
+        { "dpad_down", "Down: command Shadow", "DOWN, 2" },
+        { "dpad_left", "Left: change weapon", "LEFT, 3" },
+        { "dpad_right", "Right: change weapon", "RIGHT, 4" },
+        { "sprint", "Sprint (hold)", "LSHIFT" },   // A for Jack, RT for Shadow
 #endif
     };
     inline constexpr int kActionCount = int(sizeof(kActions) / sizeof(kActions[0]));
@@ -68,20 +69,24 @@ namespace dtr::keybinds
     inline constexpr int kControlsVersion = 2;
     inline constexpr const char* kOldKeys[kActionCount] = {
         "W", "S", "A", "D", "SPACE", "ESC", "X", "Y", "Q", "E", "Z", "C", "LSHIFT", "V", "ENTER", "BACKSPACE",
-        "UP", "DOWN", "LEFT", "RIGHT" };
+        "UP", "DOWN", "LEFT", "RIGHT", "LSHIFT" };
     inline constexpr const char* kOldMouse[5] = { "RT", "LT", "RTHUMB", "LB", "RB" };
 
     // Mouse buttons (dtr.ini mouse_left ... mouse_forward = a controller button).
     struct MouseButton { const char* id; const char* label; const char* fallback; };
     inline constexpr MouseButton kMouseButtons[5] = {
-        { "mouse_left", "Left button", "X" },        { "mouse_right", "Right button", "Y" },
-        { "mouse_middle", "Middle button", "B" },      { "mouse_back", "Back side button", "NONE" },
+        { "mouse_left", "Left button", "ATTACK" },     { "mouse_right", "Right button", "AIM" },
+        { "mouse_middle", "Middle button", "X" },      { "mouse_back", "Back side button", "NONE" },
         { "mouse_forward", "Forward side button", "NONE" },
     };
     // What a mouse button can press, with how it's shown.
     struct PadChoice { const char* name; const char* label; };
     inline constexpr PadChoice kPadChoices[] = {
-        { "NONE", "Nothing" }, { "RT", "RT (right trigger)" }, { "LT", "LT (left trigger)" },
+        { "NONE", "Nothing" },
+        // These go by what the player is doing: with a gun, without one, as Shadow, in a menu.
+        { "ATTACK", "Attack: strike, shoot (aiming)" },
+        { "AIM", "Aim, strong strike (no gun)" },
+        { "RT", "RT (right trigger)" }, { "LT", "LT (left trigger)" },
         { "A", "A" }, { "B", "B" }, { "X", "X" }, { "Y", "Y" },
         { "LB", "LB (left bumper)" }, { "RB", "RB (right bumper)" },
         { "LTHUMB", "L3 (left stick click)" }, { "RTHUMB", "R3 (right stick click)" },

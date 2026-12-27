@@ -45,6 +45,7 @@ namespace
     }
 
     std::atomic<uint32_t> s_player{ 0 };
+    const bool s_log = std::getenv("DTR_HIT_LOG") != nullptr;
     uint32_t s_ammoFor = 0;   // who was given endless ammunition
 
     bool IsDog(uint8_t* base, uint32_t who) { return PPC_LOAD_U32(who) == kDogTable; }
@@ -64,6 +65,38 @@ namespace
 
 uint32_t dtr::player::Current() { return s_player; }
 
+namespace
+{
+    std::atomic<int> s_doing{ 0 };
+    std::atomic<int64_t> s_doingAt{ 0 };
+    int64_t NowMs() { return std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count(); }
+
+    // What they carry holds two places for a gun, in the hand and put away.
+    bool HasGun(PPCContext ctx, uint8_t* base, uint32_t who)
+    {
+        ctx.r3.u64 = who;
+        PPC_CALL_INDIRECT_FUNC(PPC_LOAD_U32(PPC_LOAD_U32(who) + 384));
+        if (!ctx.r3.u32)
+            return false;
+        uint32_t found[4] = {};
+        for (int hand = 0; hand < 2; hand++)
+            if (const uint32_t slots = PPC_LOAD_U32(ctx.r3.u32 + hand * 4))
+                for (int i = 0; i < 2; i++)
+                    found[hand * 2 + i] = PPC_LOAD_U32(slots + 16 + 84 + i * 96);
+        if (s_log)
+        {
+            static uint32_t s_was[4] = {};
+            if (std::memcmp(s_was, found, sizeof(found)))
+                dtr::Log("Carries: %08X %08X, %08X %08X", found[0], found[1], found[2], found[3]);
+            std::memcpy(s_was, found, sizeof(found));
+        }
+        return found[0] || found[1] || found[2] || found[3];
+    }
+}
+
+bool dtr::player::AsDog() { return Doing(s_doing.load()) == Doing::Dog; }
+dtr::player::Doing dtr::player::Now() { return NowMs() - s_doingAt > 250 ? Doing::Menu : Doing(s_doing.load()); }
+
 // Everybody's own update starts here (r3 = who).
 PPC_FUNC(sub_825C9BA8)
 {
@@ -74,6 +107,13 @@ PPC_FUNC(sub_825C9BA8)
         {
             dtr::Log("Player: %08X (functions at %08X)%s", who, PPC_LOAD_U32(who), IsDog(base, who) ? ", the dog" : "");
             s_ammoFor = 0;
+        }
+        {
+            using dtr::player::Doing;
+            const Doing doing = IsDog(base, who) ? Doing::Dog : HasGun(ctx, base, who) ? Doing::Gun : Doing::Fists;
+            if (s_doing.exchange(int(doing)) != int(doing) && s_log)
+                dtr::Log("Player: %s", doing == Doing::Dog ? "the dog" : doing == Doing::Gun ? "has a gun" : "has no gun");
+            s_doingAt = NowMs();
         }
         static std::atomic<bool> s_saidAmmo{ false }, s_saidFocus{ false };
         if (!IsDog(base, who))
@@ -113,7 +153,6 @@ PPC_FUNC(sub_825C9BA8)
 PPC_FUNC(sub_825E0A28)
 {
     static std::atomic<bool> s_saidGod{ false }, s_saidHit{ false };
-    static const bool s_log = std::getenv("DTR_HIT_LOG") != nullptr;
     const uint32_t who = ctx.r3.u32, by = ctx.r5.u32;
     if (s_log)
         dtr::Log("Hit: %08X (control %u) by %08X (control %u), %.2f, r6 %08X r7 %u r8 %u", who, PPC_LOAD_U32(who + kControl), by,

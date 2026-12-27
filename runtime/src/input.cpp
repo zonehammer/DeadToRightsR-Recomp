@@ -1,4 +1,5 @@
 #include "game.h"
+#include "dtr_player.h"
 #include "cheats.h"
 #include "input.h"
 #include "textentry.h"
@@ -90,6 +91,34 @@ namespace dtr
             { "LB", kLB }, { "RB", kRB }, { "A", kA }, { "B", kB }, { "X", kX }, { "Y", kY },
         };
 
+        uint16_t BindingBits(const std::string& name, uint8_t& lt, uint8_t& rt)
+        {
+            if (name == "LT") { lt = 255; return 0; }
+            if (name == "RT") { rt = 255; return 0; }
+            if (name == "ATTACK" || name == "AIM")
+            {
+                using player::Doing;
+                const Doing doing = player::Now();
+                if (name == "AIM")
+                {
+                    if (doing != Doing::Gun && doing != Doing::Dog)
+                        return kB;
+                    lt = 255;
+                    return 0;
+                }
+                if (doing == Doing::Gun && lt)   // aiming: shoot
+                {
+                    rt = 255;
+                    return 0;
+                }
+                return doing == Doing::Gun || doing == Doing::Fists ? kY : kA;
+            }
+            for (auto& n : kNames)
+                if (name == n.name)
+                    return n.bit;
+            return 0;
+        }
+
         const auto s_start = std::chrono::steady_clock::now();
 
         struct AutoPress
@@ -115,6 +144,8 @@ namespace dtr
                     bool found = false;
                     if (one == "LT") trigger |= 1, found = true;
                     if (one == "RT") trigger |= 2, found = true;
+                    if (one == "ATTACK") trigger |= 4, found = true;
+                    if (one == "AIM") trigger |= 8, found = true;
                     for (auto& n : kNames)
                         if (one == n.name)
                             bits |= n.bit, found = true;
@@ -332,6 +363,8 @@ namespace dtr
                         bits |= st.bits;
                         if (st.trigger & 1) lt = 255;
                         if (st.trigger & 2) rt = 255;
+                        if (st.trigger & 8) bits |= BindingBits("AIM", lt, rt);
+                        if (st.trigger & 4) bits |= BindingBits("ATTACK", lt, rt);
                     }
                     if (st.kind == Kind::Move)
                         lx = int16_t(st.dx * 32767), ly = int16_t(st.dy * 32767);
@@ -466,9 +499,9 @@ namespace dtr
         // keybinds::kActions order: 4 move directions, then these buttons
         // (0 = a trigger: lt, rt).
         constexpr uint16_t kActionBits[keybinds::kActionCount] = {
-            0, 0, 0, 0, kA, kB, kX, kY, kLB, kRB, 0, 0, kLThumb, kRThumb, kStart, kBack, kUp, kDown, kLeft, kRight,
+            0, 0, 0, 0, kA, kB, kX, kY, kLB, kRB, 0, 0, kLThumb, kRThumb, kStart, kBack, kUp, kDown, kLeft, kRight, 0,
         };
-        enum { kMoveUp, kMoveDown, kMoveLeft, kMoveRight, kTriggerL = 10, kTriggerR = 11 };
+        enum { kMoveUp, kMoveDown, kMoveLeft, kMoveRight, kTriggerL = 10, kTriggerR = 11, kSprint = 20 };
 
         // Parsed bindings, rebuilt when dtr.ini / the overlay changes one.
         std::vector<int> s_keys[keybinds::kActionCount];
@@ -516,15 +549,6 @@ namespace dtr
         MouseState s_mouse;
         std::mutex s_mouseLock;
 
-        uint16_t BindingBits(const std::string& name, uint8_t& lt, uint8_t& rt)
-        {
-            if (name == "LT") { lt = 255; return 0; }
-            if (name == "RT") { rt = 255; return 0; }
-            for (auto& n : kNames)
-                if (name == n.name)
-                    return n.bit;
-            return 0;
-        }
 
         void ReleaseMouse()
         {
@@ -549,9 +573,10 @@ namespace dtr
         void AddMouseButtons(uint16_t& buttons, uint8_t& lt, uint8_t& rt)
         {
             static constexpr int kButtons[5] = { VK_LBUTTON, VK_RBUTTON, VK_MBUTTON, VK_XBUTTON1, VK_XBUTTON2 };
-            for (int i = 0; i < 5; i++)
-                if (GetAsyncKeyState(kButtons[i]) & 0x8000)
-                    buttons |= BindingBits(options::MouseBinding(i), lt, rt);
+            for (const bool attack : { false, true })   // (what ATTACK does goes by whether another one aims)
+                for (int i = 0; i < 5; i++)
+                    if ((options::MouseBinding(i) == "ATTACK") == attack && (GetAsyncKeyState(kButtons[i]) & 0x8000))
+                        buttons |= BindingBits(options::MouseBinding(i), lt, rt);
         }
 
         // Fills the right stick and mouse-button presses; false if not aiming.
@@ -744,6 +769,11 @@ namespace dtr
                     b |= kActionBits[i];
             if (ActionHeld(kTriggerL)) lt = 255;
             if (ActionHeld(kTriggerR)) rt = 255;
+            if (ActionHeld(kSprint))
+            {
+                if (player::Now() == player::Doing::Dog) rt = 255;
+                else b |= kA;
+            }
             // WASD: left stick.
             int mx = (ActionHeld(kMoveRight) ? 1 : 0) - (ActionHeld(kMoveLeft) ? 1 : 0);
             int my = (ActionHeld(kMoveUp) ? 1 : 0) - (ActionHeld(kMoveDown) ? 1 : 0);

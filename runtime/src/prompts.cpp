@@ -19,6 +19,7 @@
 // art, PlayStation art for a PlayStation controller, Xbox for any other), 1 = Xbox, 2 = PlayStation, 3 = keyboard / mouse
 // (each button shows the key or mouse button it is bound to).
 #include "game.h"
+#include "dtr_player.h"
 #include "dtr_custom.h"
 #include "input.h"
 #include "keybinds.h"
@@ -89,6 +90,20 @@ namespace
         return {};
     }
 
+    // Whether a mouse button's binding presses this pad button. ATTACK and AIM go by what the
+    // player is doing (input.cpp); as Shadow they are other buttons than as Jack.
+    bool Presses(const std::string& binding, const std::string& pad)
+    {
+#if GAME_DTR
+        const bool dog = dtr::player::AsDog();
+        if (binding == "ATTACK")
+            return dog ? pad == "A" : pad == "Y" || pad == "RT";
+        if (binding == "AIM")
+            return dog ? pad == "LT" : pad == "LT" || pad == "B";
+#endif
+        return binding == pad;
+    }
+
     // What a pad button is bound to on the keyboard / mouse: a mouse button
     // (with mouse aim on) first, otherwise the first key. False if neither.
     bool KeyboardLabel(dtr::prompt_art::Symbol sym, dtr::prompt_art::Label& label)
@@ -130,7 +145,7 @@ namespace
         }
         if (dtr::options::MouseAim())
             for (int b = 0; b < 5; b++)
-                if (dtr::options::MouseBinding(b) == (std::strncmp(pad, "DPAD_", 5) == 0 ? pad + 5 : pad))
+                if (Presses(dtr::options::MouseBinding(b), std::strncmp(pad, "DPAD_", 5) == 0 ? pad + 5 : pad))
                 {
                     if (b < 3)
                     {
@@ -486,6 +501,9 @@ namespace dtr::prompts
         std::string KeyboardSignature()
         {
             std::string sig = std::to_string(dtr::options::KeyBindingsVersion()) + (dtr::options::MouseAim() ? "m" : "-");
+#if GAME_DTR
+            sig += dtr::player::AsDog() ? "d" : "j";
+#endif
             for (int b = 0; b < 5; b++)
                 sig += "," + dtr::options::MouseBinding(b);
             return sig;
