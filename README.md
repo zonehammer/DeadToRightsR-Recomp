@@ -39,6 +39,12 @@ The F1 menu over the running game, and the game itself:
 | <img src="docs/screenshots/f1-menu.jpg" alt="The F1 menu over the game"> | <img src="docs/screenshots/gameplay.jpg" alt="Jack at the station by the 87th Precinct"> |
 | <img src="docs/screenshots/prompts.jpg" alt="Keyboard prompts in the game's own style"> | <img src="docs/screenshots/chapter.jpg" alt="Jack in disguise at the GAC base"> |
 
+The GAC Pack's missions, with your own DLC and title update:
+
+| | |
+|:---:|:---:|
+| <img src="docs/screenshots/dlc-87th-precinct.jpg" alt="Assault on the 87th Precinct, its title card"> | <img src="docs/screenshots/dlc-riot-control.jpg" alt="Riot Control"> |
+
 At 21:9:
 
 <img src="docs/screenshots/ultrawide.jpg" alt="The game at 21:9">
@@ -61,24 +67,31 @@ At 21:9:
 | **Cheats** | God mode, one-hit kills, endless ammo and endless focus, all off unless you turn them on |
 | **Launcher and F1 menu** | In the game's own style, with the game's own lettering read from your disc; both work with a controller (Back + Start opens the F1 menu) |
 | **Saves** | Backed up when you start the game |
+| **DLC** | The GAC Pack, from your own files: GAC Armor Jack, Noir Mode, Stealth Shadow, Action Mode and, with Title Update #1, the missions Assault on the 87th Precinct and Riot Control ([how to add it](#adding-the-gac-pack-and-the-title-update)) |
 | **Languages** | English, French, Spanish and Italian (what the disc has) |
 
 ## Status
 
-**First version, 0.1.0.** It starts, plays, saves and loads. The prologue has been played, all 12 chapters have been
-started and their openings looked at, and the game runs at the same speed at 30, 60 and 120 FPS. Nobody has played it
-from start to finish yet, so please [report](https://github.com/zonehammer/DeadToRightsR-Recomp/issues) what you find.
+**Version 0.2.0.** The game starts, plays, saves and loads. The prologue has been played, all 12 chapters have been
+started and their openings looked at, and the game runs at the same speed at 30, 60 and 120 FPS. Both missions of the GAC
+Pack start and have been played for a few minutes. Nobody has played the game or the missions from start to finish yet, so
+please [report](https://github.com/zonehammer/DeadToRightsR-Recomp/issues) what you find.
 
-Not tested yet: whole chapters and the bosses, fights at more than 60 FPS, very long sessions, a real ultrawide
-monitor, handheld PCs and Linux.
+Not tested yet: whole chapters and the bosses, the two missions to their end, long fights at more than 60 FPS, very long
+sessions, a real ultrawide monitor, handheld PCs and Linux.
 
-**The GAC Pack (DLC)** can be added in the launcher (General, DLC, Add). GAC Armor Jack, Noir Mode, Stealth Shadow and
-Action Mode are in the main menu under Downloadable Content, Evidence locker. The two Case files, Assault on the 87th
-Precinct and Riot Control, need the game's **Title Update #1** as well: add your own copy of the file with the same
-button (or in Setup). The game is then built again with it, in a folder of its own, with a copy of your saves, DLC and
-settings. The update is optional, and it isn't included here.
+Known: the 87th Precinct's own mission cards show a green A button, whichever button prompts you use.
 
 Only the European / US disc with English, French, Spanish and Italian is supported (title ID 4E4D07F5).
+
+## What's new in 0.2.0
+
+- **The GAC Pack works.** In 0.1.0 the game didn't list it.
+- **Title Update #1 can be built in, from your own file**, in the launcher or in Setup. The missions Assault on the 87th
+  Precinct and Riot Control need it.
+- "Videos at 30 FPS" holds 30 only while a film fills the screen. It used to hold the menus and levels as well.
+- Save backups no longer copy the DLC each time (about 610 MB).
+- Setup's new installs build the latest release instead of the newest code.
 
 ## Installing (Windows 10/11, 64-bit)
 
@@ -93,6 +106,28 @@ You need your own Dead to Rights: Retribution disc image, or the folder of an al
    takes a while (10-30 minutes).
 3. Start **Dead to Rights: Retribution Recompiled** from the desktop shortcut: the launcher has the settings,
    then press **Play**. In game, F1 (or Back + Start on a controller) opens the settings overlay.
+
+### Adding the GAC Pack and the title update
+
+Both are optional, and neither is included here: you need your own files.
+
+- **The GAC Pack**: the DLC package file from your console's drive (its name is a long row of letters and numbers). If yours
+  is in a zip, unpack it first.
+- **Title Update #1**: the package file, or a zip of it. Only the two missions need it.
+
+**In the launcher:** General > DLC and title update > **Add**, and pick your file. The DLC is ready the next time the game
+starts. For the title update the launcher asks first, then closes while Setup builds the game again (10-30 minutes), and
+opens again afterwards.
+
+**In a new install:** add both files under "Title update and DLC" in Setup before you press Install.
+
+In the game's main menu they are under **Downloadable Content**: the extras in Evidence locker, the missions in Case files.
+
+The updated game is built in a folder of its own (`build-tu1`) and starts with a copy of your saves, achievements, DLC and
+settings. If you already had the version without the update, it stays as it is, with its own saves: what you play in one
+doesn't show up in the other.
+
+### Updating
 
 The launcher's **Check for updates** / **Update now** gets and builds new releases; your
 saves and settings stay.
