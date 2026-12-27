@@ -10,8 +10,8 @@ body:
     id: version
     attributes:
       label: Version
-      description: Shown in the launcher title and at the top of dtr.log (e.g. 0.2.6).
-      placeholder: "0.2.6"
+      description: Shown in the launcher title and at the top of dtr.log (e.g. 0.1.0).
+      placeholder: "0.1.0"
     validations:
       required: true
   - type: textarea

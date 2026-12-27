@@ -1,8 +1,8 @@
-<p align="center"><img src="docs/banner.jpg" alt="Dead to Rights Retribution Recompiled, native PC port" width="100%"></p>
+<p align="center"><img src="docs/banner.jpg" alt="Dead to Rights: Retribution Recompiled, native PC port" width="100%"></p>
 
-<h1 align="center">Dead to Rights Retribution Recompiled</h1>
+<h1 align="center">Dead to Rights: Retribution Recompiled</h1>
 
-<p align="center">A native Windows port of <b>Dead to Rights Retribution</b> (Xbox 360), built from your own disc.</p>
+<p align="center">A native Windows port of <b>Dead to Rights: Retribution</b> (Xbox 360), built from your own disc.</p>
 
 <p align="center">
   <a href="https://github.com/zonehammer/DeadToRightsR-Recomp/releases/latest"><img src="https://img.shields.io/github/v/release/zonehammer/DeadToRightsR-Recomp?label=release&color=b3121d" alt="Latest release"></a>
@@ -20,7 +20,7 @@
 </p>
 
 > [!IMPORTANT]
-> **This repository contains no game data.** You need your own copy of Dead to Rights Retribution
+> **This repository contains no game data.** You need your own copy of Dead to Rights: Retribution
 > for Xbox 360. Setup extracts your disc and builds the game on your PC.
 
 ## Screenshots
@@ -30,19 +30,18 @@ The launcher:
 | | |
 |:---:|:---:|
 | <img src="docs/screenshots/launcher-general.jpg" alt="Launcher, General page"> | <img src="docs/screenshots/launcher-display.jpg" alt="Launcher, Display page"> |
-| <img src="docs/screenshots/launcher-graphics.jpg" alt="Launcher, Graphics page"> | <img src="docs/screenshots/launcher-controls.jpg" alt="Launcher, Controls page"> |
-| <img src="docs/screenshots/launcher-customise.jpg" alt="Launcher, the page to change DTR and his sword"> | <img src="docs/screenshots/my-look.jpg" alt="An DTR made there, in a scene of the game"> |
+| <img src="docs/screenshots/launcher-graphics.jpg" alt="Launcher, Graphics page"> | <img src="docs/screenshots/launcher-effects.jpg" alt="Launcher, Effects page"> |
 
-The F1 menu over the running game, and the first level:
+The F1 menu over the running game, and the game itself:
 
 | | |
 |:---:|:---:|
-| <img src="docs/screenshots/f1-menu.jpg" alt="The F1 menu over the game"> | <img src="docs/screenshots/gameplay.jpg" alt="The first fight"> |
-| <img src="docs/screenshots/prompts.jpg" alt="Mouse and keyboard prompts in the tutorial"> | <img src="docs/screenshots/cutscene.jpg" alt="A scene in the first level"> |
+| <img src="docs/screenshots/f1-menu.jpg" alt="The F1 menu over the game"> | <img src="docs/screenshots/gameplay.jpg" alt="Jack at the station by the 87th Precinct"> |
+| <img src="docs/screenshots/prompts.jpg" alt="Keyboard prompts in the game's own style"> | <img src="docs/screenshots/chapter.jpg" alt="Jack in disguise at the GAC base"> |
 
 At 21:9:
 
-<img src="docs/screenshots/ultrawide.jpg" alt="A fight at 21:9">
+<img src="docs/screenshots/ultrawide.jpg" alt="The game at 21:9">
 
 ## Features
 
@@ -50,49 +49,35 @@ At 21:9:
 |---|---|
 | **Frame rate** | 60 by default; 30 (the game's own), 40, 120 and up to your monitor's rate, at the right game speed |
 | **Resolution** | 720p, 1440p or 4K |
-| **Ultrawide** | 21:9 and 32:9 with a wider view and nothing stretched, fitted to your screen or window, or chosen by hand (with bars on a 16:9 screen). The HUD, menus and loading screens keep their 16:9 shape in the middle. Story scenes are wide too, or stay 16:9 if you prefer |
-| **Field of view** | 60 to 110 degrees (the game's own is 83), changes straight away; cutscenes keep their framing |
+| **Ultrawide** | 21:9 and 32:9 with a wider view and nothing stretched, fitted to your screen or window, or chosen by hand (with bars on a 16:9 screen). The HUD and menus keep their shape in the middle. Story scenes are wide too, or stay 16:9 if you prefer |
+| **Field of view** | 60 to 110 degrees (the game's own is 65), changes straight away; cutscenes keep their framing. How much you see while aiming has a slider of its own |
 | **V-Sync and pacing** | Each frame is shown for the same number of screen refreshes when the frame rate divides evenly into your monitor's |
 | **Handheld preset** | One button: 720p with upscaling at an even 40 FPS |
-| **Mouse aim** | The mouse turns the camera directly, not through a pretend stick; play with WASD or your own key bindings |
-| **Button prompts** | A B X Y, PlayStation or keyboard / mouse, drawn in the style of the game's own buttons, in its menus, tutorials and techniques list; they follow what you are using, or you pick |
-| **Game effects** | Strength of the game's bloom, depth of field and camera shake, from none to as designed |
+| **Mouse aim** | The mouse turns the view directly for Jack and Shadow, not through a pretend stick; play with WASD or your own key bindings. The left button strikes, and shoots while you hold aim |
+| **Button prompts** | A B X Y, PlayStation or keyboard / mouse, drawn in the style of the game's own; they follow what you are using, or you pick |
+| **Game effects** | Strength of the game's glow, motion blur, distance blur, colour effects and camera shake, from none to as designed |
 | **Picture** | FXAA and SMAA, AMD FSR and CAS, NVIDIA NIS, 16x texture filtering, brightness, contrast, gamma, colour and screen filters |
 | **Controls** | Controllers with adjustable stick dead zones, vibration, and a controller test |
-| **Cheats** | God mode, one-hit kills and infinite focus, all off unless you turn them on. Turn god mode off for the first boss: the story needs you to lose that fight |
-| **Fixes** | Voices no longer fall silent in some cutscenes; an enemy in the first level that could get stuck and block the way is let go; the black flicker on DTR's headband is gone |
-| **Your own DTR** | A page in the launcher shows DTR, young DTR and the sword in 3D: colour the hair, headband, skin, eyes, clothes, sandals, blade, scabbard and more, paint on them, or put pictures of yours on. The game's files stay as they are; switch it on or off in the launcher or the F1 menu, or go back to the original |
-| **Launcher and F1 menu** | In the game's own style; both work with a controller (Back + Start opens the F1 menu) |
+| **Cheats** | God mode, one-hit kills, endless ammo and endless focus, all off unless you turn them on |
+| **Launcher and F1 menu** | In the game's own style, with the game's own lettering read from your disc; both work with a controller (Back + Start opens the F1 menu) |
 | **Saves** | Backed up when you start the game |
-| **Languages** | English, French, Spanish and Italian (what the European disc has) |
+| **Languages** | English, French, Spanish and Italian (what the disc has) |
 
 ## Status
 
-**First release.** It starts, plays, loads and saves. Every level has been started and its opening played, and
-several first fights at 60 FPS. Nobody has played it from start to finish yet, so please
-[report](https://github.com/zonehammer/DeadToRightsR-Recomp/issues) what you find.
+**First version, 0.1.0.** It starts, plays, saves and loads. The prologue has been played, all 12 chapters have been
+started and their openings looked at, and the game runs at the same speed at 30, 60 and 120 FPS. Nobody has played it
+from start to finish yet, so please [report](https://github.com/zonehammer/DeadToRightsR-Recomp/issues) what you find.
 
-Ultrawide was tested on a 16:9 screen, in wide windows and with bars, in the openings of twelve levels. In one
-split-screen story scene thin strips of the level show beside the panels for about a second.
+Not tested yet: whole chapters and the bosses, fights at more than 60 FPS, very long sessions, a real ultrawide
+monitor, handheld PCs and Linux.
 
-Not tested yet: a real ultrawide monitor, the end credits in ultrawide, whole levels and the bosses, very long sessions, handheld PCs and Linux. In another
-recompilation of this game an enemy in Lowdown East Pass was reported to stay standing at 60 FPS; if that
-happens to you, choose 30 FPS for that part and tell us.
-
-Only the European disc (English, French, Spanish, Italian) is supported.
-
-## What's new
-
-**0.2.0**
-- Ultrawide: 21:9 and 32:9, in the launcher and the F1 menu (Display, Picture shape).
-- Wide story scenes can be switched off, because the sets of a few end just outside the original picture.
-
-**0.1.0** was the first release: everything else in the Features table above.
+Only the European / US disc with English, French, Spanish and Italian is supported (title ID 4E4D07F5).
 
 ## Installing (Windows 10/11, 64-bit)
 
-You need your own Dead to Rights Retribution disc image, or the folder of an already extracted disc, and about 10 GB of free space
-(the extracted disc takes 3.5 GB of it), besides the disc image itself.
+You need your own Dead to Rights: Retribution disc image, or the folder of an already extracted disc, and about 12 GB of free space
+(the extracted disc takes 6 GB of it), besides the disc image itself.
 
 1. Download **DTRSetup.exe** from the
    [latest release](https://github.com/zonehammer/DeadToRightsR-Recomp/releases/latest).
@@ -100,7 +85,7 @@ You need your own Dead to Rights Retribution disc image, or the folder of an alr
    **Install**. It downloads the build tools it needs (Git, CMake, Ninja, Clang, Python),
    gets this source code, extracts your disc and builds the game on your PC. The first build
    takes a while (10-30 minutes).
-3. Start **Dead to Rights Retribution Recompiled** from the desktop shortcut: the launcher has the settings,
+3. Start **Dead to Rights: Retribution Recompiled** from the desktop shortcut: the launcher has the settings,
    then press **Play**. In game, F1 (or Back + Start on a controller) opens the settings overlay.
 
 The launcher's **Check for updates** / **Update now** gets and builds new releases; your
@@ -144,8 +129,6 @@ for x64, then run on a small runtime that plays the part of the console.
 - [XenonRecomp](https://github.com/hedge-dev/XenonRecomp) (hedge-dev): the recompiler.
 - [Xenia Canary](https://github.com/xenia-canary/xenia-canary): the resolve readback /
   downscale and the reference for host occlusion queries.
-- [LomoXSoft's Dead to Rights Retribution recompilation](https://github.com/LomoXSoft/DeadToRightsRRecomp): found the causes of the silent
-  cutscene voices, the black frames and the enemy that gets stuck. The fixes here are our own code.
 - [FNC Reborn](https://github.com/whompay/FNCReborn): fixes carried over from Fight Night
   (vector multiply-add rounding, EDRAM ranges).
 - [Xenia](https://github.com/xenia-project/xenia): GPU and audio emulation, and the
@@ -154,6 +137,7 @@ for x64, then run on a small runtime that plays the part of the console.
   [FFmpeg](https://ffmpeg.org/), [NVIDIA Image Scaling](https://github.com/NVIDIAGameWorks/NVIDIAImageScaling).
 
 It is built on the runtime, launcher and tools of the earlier recomps:
+[Afro Samurai](https://github.com/zonehammer/AfroSamurai-Recomp),
 [Blades of Time](https://github.com/zonehammer/BladesOfTime-Recomp),
 [Viking: Battle for Asgard](https://github.com/zonehammer/VickingsBFA-Recomp),
 [Quantum Theory](https://github.com/zonehammer/QuantumTheory-Recomp),
@@ -169,7 +153,7 @@ It is built on the runtime, launcher and tools of the earlier recomps:
 ## Legal
 
 The project's own code is released under the [MIT licence](LICENSE); the third-party projects keep their own
-licences. It contains no game code or assets, and the icon, launcher background, splash picture and banner aren't taken from the
-game's files (they are AI-generated). It is intended for people who own a legitimate copy of Dead to Rights Retribution. It is not
-affiliated with or endorsed by the game's developer or publisher. Dead to Rights Retribution is a trademark of its
+licences. It contains no game code or assets, and the icon, launcher background and banner aren't taken from the
+game's files (they are AI-generated); the screenshots show the running game. It is intended for people who own a legitimate copy of Dead to Rights: Retribution. It is not
+affiliated with or endorsed by the game's developer or publisher. Dead to Rights: Retribution is a trademark of its
 respective owner.
