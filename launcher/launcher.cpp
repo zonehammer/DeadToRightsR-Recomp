@@ -1,4 +1,4 @@
-// Lost Planet 2 Launcher: a small settings window that edits dtr.ini (the same file the
+// Dead to Rights Retribution Launcher: a small settings window that edits dtr.ini (the same file the
 // in-game F1 overlay uses) and starts DTRRecomp.exe. Drawn like the F1 menu
 // (menu_ui.h); plain Win32, no dependencies.
 #ifndef UNICODE
@@ -6,7 +6,6 @@
 #endif
 #define NOMINMAX
 #include "dtr_version.h"
-#include "customise.h"
 #include "game.h"
 #include "keybinds.h"
 #include "gpu_info.h"
@@ -119,10 +118,10 @@ namespace
         kFps = 100, kUltrawide, kWideScenes, kResolution, kFullscreen, kShowFps,
         kFilter, kSharpness, kAntialiasing,
         kMouseAim, kMouseNative, kSensitivity, kInvertY, kVibration,
-        kShaderCache, kVideoMode, kPopups, kSkipIntro, kAniso, kSaveBackups, kBrightness, kContrast, kGamma, kSaturation, kScreenFilter, kFilterStrength, kBloom, kDof, kShake, kFov, kAsyncShaders, kShaderPreload, kLanguage, kDeadLeft, kDeadRight,
+        kShaderCache, kVideoMode, kPopups, kSkipIntro, kAniso, kSaveBackups, kBrightness, kContrast, kGamma, kSaturation, kScreenFilter, kFilterStrength, kBloom, kMotion, kDof, kColourFx, kShake, kAimView, kFov, kAsyncShaders, kShaderPreload, kLanguage, kDeadLeft, kDeadRight,
         kStatus, kPlay, kSaves, kClearShaders, kKeyboard,
         kVsync, kCheckUpdates, kReportBug, kUpdateText, kPrompts,
-        kMonitor, kPadTest, kAchievements, kHandheld, kAddDlc, kCheatGod, kCheatOneHit, kCheatFocus, kEditor, kCustomLook, kHelp, kTabFirst,   // the sections, in order
+        kMonitor, kPadTest, kAchievements, kHandheld, kAddDlc, kCheatGod, kCheatOneHit, kCheatAmmo, kCheatFocus, kHelp, kTabFirst,   // the sections, in order
         kMenuOpenSaves = 500, kMenuBackup, kMenuImportZip, kMenuImportFolder, kMenuClearShaders, kMenuFreeSpace,
 
         kKeyFirst = 300,                       // one combo per keybinds action
@@ -333,14 +332,14 @@ namespace
     }
 
     // ---- The options, a section at a time (menu_ui.h draws them) ----
-    struct Section { const wchar_t* name; const wchar_t* ink; const wchar_t* help; std::vector<HWND> rows; };
+    struct Section { const wchar_t* name; const wchar_t* help; std::vector<HWND> rows; };
     std::vector<Section> s_sections;
     int s_section = 0;
 
-    void AddSection(const wchar_t* name, const wchar_t* ink, const wchar_t* help)   // ink: its brush lettering (launcher/art)
+    void AddSection(const wchar_t* name, const wchar_t* help)
     {
         dtr::ui::Make(s_window, dtr::ui::Kind::Tab, kTabFirst + int(s_sections.size()), name, 0, 0, 10, 10, help);
-        s_sections.push_back({ name, ink, help, {} });
+        s_sections.push_back({ name, help, {} });
     }
     HWND AddRow(dtr::ui::Kind kind, int id, const wchar_t* label, const wchar_t* help)
     {
@@ -385,20 +384,19 @@ namespace
         dtr::ui::Data(AddRow(dtr::ui::Kind::Button, id, label, help))->button = button;
     }
 
-    // Opens a section: its options, and the ring, the line and the heading drawn for it.
+    // Opens a section: its options, and the list drawn for it.
     void ShowSection(int pick)
     {
         using namespace dtr::ui;
         const int count = int(s_sections.size());
         s_section = std::clamp(pick, 0, count - 1);
         s_sectionHelp = s_sections[size_t(s_section)].help;
-        PaintSection(s_sections[size_t(s_section)].name, s_sections[size_t(s_section)].ink);
         SendMessageW(s_window, WM_SETREDRAW, FALSE, 0);
         for (int i = 0; i < count; i++)
         {
             HWND tab = Item(kTabFirst + i);
             Data(tab)->on = i == s_section;
-            // The list along the strip (menu_ui.h kListY / kListPitch).
+            // The list at the left (menu_ui.h kListY / kListPitch).
             SetWindowPos(tab, nullptr, K(ItemX(i)), K(ItemY(i) - kListPitch * 0.45f), K(kListW), K(kListPitch * 0.9f), SWP_NOZORDER | SWP_NOACTIVATE);
             for (HWND row : s_sections[size_t(i)].rows)
                 ShowWindow(row, i == s_section ? SW_SHOWNA : SW_HIDE);
@@ -473,12 +471,15 @@ namespace
         s_ini.Set("screen_filter", kFilterIds[std::clamp(Selected(kScreenFilter), 0, int(std::size(kFilterIds)) - 1)]);
         s_ini.Set("screen_filter_strength", Pos(kFilterStrength));
         s_ini.Set("bloom", Pos(kBloom));
+        s_ini.Set("motion_strength", Pos(kMotion));
         s_ini.Set("dof_strength", Pos(kDof));
+        s_ini.Set("colour_strength", Pos(kColourFx));
         s_ini.Set("shake_strength", Pos(kShake));
         s_ini.Set("god_mode", Checked(kCheatGod));
         s_ini.Set("one_hit_kills", Checked(kCheatOneHit));
-        s_ini.Set("custom_look", Checked(kCustomLook));
+        s_ini.Set("infinite_ammo", Checked(kCheatAmmo));
         s_ini.Set("infinite_focus", Checked(kCheatFocus));
+        s_ini.Set("aim_view", Pos(kAimView));
         s_ini.Set("field_of_view", Pos(kFov));
         s_ini.Set("button_prompts", Selected(kPrompts));
         s_ini.Set("mouse_invert_y", Checked(kInvertY));
@@ -873,14 +874,6 @@ namespace
         MessageBoxW(s_window, text.c_str(), L"Dead to Rights Retribution Launcher - DLC", added.empty() ? MB_ICONWARNING : MB_ICONINFORMATION);
     }
 
-
-    void OpenEditor(int thing = 0)
-    {
-        dtr::customise::Open(s_window, s_gameDir, s_hddDir, [] {
-            ShowSection(s_section);
-            SetFocus(Item(kEditor));
-        }, thing);
-    }
 
     void OpenSaves()
     {
@@ -1410,7 +1403,7 @@ namespace
             return std::min(std::max(ini.Get(key, def), lo), hi);
         };
         using dtr::ui::Kind;
-        AddSection(L"General", L"INK_GENERAL", L"Language, button prompts and saves.");
+        AddSection(L"General", L"Language, button prompts and saves.");
         {
             static const int kLanguageIds[] = { 0, 1, 4, 5, 6 };
             int lang = ini.Get("language", 0), pick = 0;
@@ -1423,7 +1416,7 @@ namespace
         Combo(kPrompts, L"Button prompts", { L"Automatic", L"A B X Y", L"PlayStation", L"Keyboard / mouse" }, clampIni("button_prompts", 0, 0, 3),
               L"The buttons shown in the game, its tutorials and the F1 menu. Automatic follows what you play with.");
         Check(kShowFps, L"FPS counter", ini.Get("show_fps", 0) != 0, L"Shows the frame rate while you play.");
-        Check(kSkipIntro, L"Skip intro movies", ini.Get("skip_intro", 1) != 0, L"Straight to the title screen at startup (no logo and legal movies).");
+        Check(kSkipIntro, L"Skip the startup logos", ini.Get("skip_intro", 1) != 0, L"Straight to the title screen once the game has loaded.");
         Check(kPopups, L"Achievement pop-ups", ini.Get("achievement_popups", 1) != 0, L"Shows a pop-up when you unlock an achievement.");
         Check(kSaveBackups, L"Back up saves at start", ini.Get("save_backups", 1) != 0,
               L"Each start copies the saves and achievements to game\\hdd\\save-backups; the last 10 are kept.");
@@ -1431,11 +1424,7 @@ namespace
         Button(kClearShaders, L"Clean up", L"Choose", L"Free up disk space, or clear the shader cache.");
         Button(kAddDlc, L"DLC", L"Add", L"Installs your own downloadable content, from the package files on your console's drive.");
 
-        AddSection(L"Customise", L"INK_CUSTOMISE", L"DTR and his sword, as you like them.");
-        Button(kEditor, L"DTR and his sword", L"Open", L"Colour his hair, headband, skin, clothes and sword, paint on them, or put pictures of yours on.");
-        Check(kCustomLook, L"Use my look", ini.Get("custom_look", 1) != 0, L"Off: everything looks as the game has it. What you made is kept. Also in the F1 menu.");
-
-        AddSection(L"Display", L"INK_DISPLAY", L"Window, resolution, field of view and V-Sync.");
+        AddSection(L"Display", L"Window, resolution, field of view and V-Sync.");
         FillMonitors(AddRow(Kind::List, kMonitor, L"Monitor", L"The screen the game opens on."), ini.GetString("monitor", ""));
         Check(kFullscreen, L"Fullscreen", ini.Get("fullscreen", 0) != 0, L"Fills the screen. F11 does the same in the game.");
         Combo(kResolution, L"Resolution", { L"720p (original)", L"1440p", L"2160p (4K)" }, clampIni("resolution_scale", 1, 1, 3) - 1,
@@ -1445,11 +1434,13 @@ namespace
         Check(kWideScenes, L"Wide story scenes", ini.Get("ultrawide_scenes", 1) != 0,
               L"Off: story scenes stay 16:9. The sets of a few end just outside the original picture.");
         // As options.h (kGameCameraFov, kMinCameraFov, kMaxCameraFov).
-        Slider(kFov, L"Field of view", 60, 110, clampIni("field_of_view", 83, 60, 110), L"\u00B0",
-               L"Horizontal, in degrees at 16:9. 83 is the game's own; cutscenes keep their framing.");
+        Slider(kFov, L"Field of view", 60, 110, clampIni("field_of_view", 65, 60, 110), L"\u00B0",
+               L"Horizontal, in degrees at 16:9. 65 is the game's own; cutscenes keep their framing.");
+        Slider(kAimView, L"View while aiming", 80, 200, clampIni("aim_view", 100, 80, 200), L"%",
+               L"100% is the game's own zoom. Higher zooms in less while you hold aim.");
         Check(kVsync, L"V-Sync", ini.Get("vsync", 0) != 0, L"No tearing. Turn off for G-Sync / FreeSync.");
 
-        AddSection(L"Graphics", L"INK_GRAPHICS", L"Anti-aliasing, scaling and the look of the picture.");
+        AddSection(L"Graphics", L"Anti-aliasing, scaling and the look of the picture.");
         Combo(kAntialiasing, L"Anti-aliasing", { L"Off", L"FXAA", L"FXAA (extreme)", L"SMAA (sharper)" }, clampIni("antialiasing", 0, 0, 3),
               L"Smooths jagged edges. SMAA keeps the picture sharpest.");
         Combo(kFilter, L"Scaling", { L"Bilinear", L"AMD CAS (sharpen)", L"AMD FSR (upscale)", L"NVIDIA NIS (upscale)" }, clampIni("filter", 0, 0, 3),
@@ -1459,18 +1450,21 @@ namespace
         Slider(kContrast, L"Contrast", 50, 150, clampIni("contrast", 100, 50, 150), L"%", L"100% is the game's own.");
         Slider(kGamma, L"Gamma", 50, 150, clampIni("gamma", 100, 50, 150), L"%", L"100% is the game's own.");
         Slider(kSaturation, L"Colour", 0, 200, clampIni("saturation", 100, 0, 200), L"%", L"100% is the game's own. 0% is black and white.");
+        Check(kAniso, L"16x texture filtering", ini.Get("anisotropic_filtering", 1) != 0, L"Sharper floors and walls seen at an angle; costs very little.");
+
+        AddSection(L"Effects", L"The game's own blur, glow and shake, and looks laid over the picture.");
+        Slider(kBloom, L"Glow", 0, 100, clampIni("bloom", 100, 0, 100), L"%", L"The glow round bright things. 100% is the game's own.");
+        Slider(kMotion, L"Motion blur", 0, 100, clampIni("motion_strength", 50, 0, 100), L"%", L"How much a moving camera blurs the picture. 100% is the game's own.");
+        Slider(kDof, L"Distance blur", 0, 100, clampIni("dof_strength", 50, 0, 100), L"%", L"How blurred things far away are. 100% is the game's own.");
+        Slider(kColourFx, L"Colour effects", 0, 100, clampIni("colour_strength", 100, 0, 100), L"%",
+               L"The colours of Shadow's eyes, focus mode and story moments. 100% is the game's own.");
+        Slider(kShake, L"Camera shake", 0, 100, clampIni("shake_strength", 100, 0, 100), L"%", L"How much hits and explosions shake the camera. 100% is the game's own.");
         Combo(kScreenFilter, L"Screen filter", { L"Off", L"Film Grit (film grain)", L"Cold Front (drained, red kept)", L"Comic Ink", L"Arcade (CRT)",
                                                  L"Vivid (rich colour)" }, FilterIndex(clampIni("screen_filter", 0, 0, 9)),
               L"A look laid over the final picture.");
         Slider(kFilterStrength, L"Filter strength", 0, 100, clampIni("screen_filter_strength", 100, 0, 100), L"%", L"How strong the screen filter is.");
-        Slider(kBloom, L"Bloom", 0, 100, clampIni("bloom", 50, 0, 100), L"%", L"The glow round bright things. 100% is the game's own.");
-        Slider(kDof, L"Depth of field", 0, 100, clampIni("dof_strength", 100, 0, 100), L"%", L"How blurred things out of focus are. 100% is the game's own.");
-        Slider(kShake, L"Camera shake", 0, 100, clampIni("shake_strength", 100, 0, 100), L"%", L"How much hits shake the camera. 100% is the game's own.");
-        Check(kAniso, L"16x texture filtering", ini.Get("anisotropic_filtering", 1) != 0, L"Sharper floors and walls seen at an angle; costs very little.");
 
-        Tighten();
-
-        AddSection(L"Performance", L"INK_PERFORMANCE", L"Frame rate and shader loading.");
+        AddSection(L"Performance", L"Frame rate and shader loading.");
         int fps = ini.Get("fps", 60), fpsIndex = -1;
         for (size_t i = 0; i < s_fpsValues.size(); i++)
             if (s_fpsValues[i] == fps)
@@ -1493,7 +1487,7 @@ namespace
               L"Less stutter the first time something is drawn; an object may appear a moment late instead.");
         Check(kShaderPreload, L"Build shaders first", ini.Get("shader_preload", 0) != 0, L"Builds all cached shaders before the game starts. Slower to start, smoother to play.");
 
-        AddSection(L"Controls", L"INK_CONTROLS", L"Controller, mouse and keyboard.");
+        AddSection(L"Controls", L"Controller, mouse and keyboard.");
         Check(kVibration, L"Vibration", ini.Get("vibration", 1) != 0, L"Controller rumble.");
         Slider(kDeadLeft, L"Left stick dead zone", 0, 50, clampIni("stick_deadzone_left", 0, 0, 50), L"%", L"Turn it up if you drift without touching the stick. 0 is the game's own.");
         Slider(kDeadRight, L"Right stick dead zone", 0, 50, clampIni("stick_deadzone_right", 0, 0, 50), L"%", L"Turn it up if the camera turns by itself. 0 is the game's own.");
@@ -1506,22 +1500,23 @@ namespace
         Button(kPadTest, L"Controller test", L"Open", L"Shows what the game sees from your controllers.");
 
         // Cheats (dtr_cheats.cpp, as the F1 menu's Cheats page).
-        AddSection(L"Cheats", L"INK_CHEATS", L"God mode, one-hit kills and focus.");
-        Check(kCheatGod, L"God mode", ini.Get("god_mode", 0) != 0, L"Hits take no health off you. Turn it off for the first boss: the story needs you to lose.");
+        AddSection(L"Cheats", L"All off unless you turn them on. They work at once, in the middle of a fight too.");
+        Check(kCheatGod, L"God mode", ini.Get("god_mode", 0) != 0, L"Hits take no health off Jack or Shadow. Falling to your death still kills.");
         Check(kCheatOneHit, L"One-hit kills", ini.Get("one_hit_kills", 0) != 0, L"Any hit of yours kills an enemy. Turn it off if a boss fight gets stuck.");
-        Check(kCheatFocus, L"Infinite focus", ini.Get("infinite_focus", 0) != 0, L"Your focus never runs out.");
+        Check(kCheatAmmo, L"Endless ammo", ini.Get("infinite_ammo", 0) != 0, L"Your guns never run out or need reloading.");
+        Check(kCheatFocus, L"Endless focus", ini.Get("infinite_focus", 0) != 0, L"Focus mode never runs out.");
 
-        AddSection(L"Help", L"INK_HELP", L"Updates, bug reports and your achievements.");
+        AddSection(L"Help", L"Updates, bug reports and your achievements.");
         Button(kCheckUpdates, L"Updates", L"Check", L"Looks for a new release on GitHub.");
         Button(kReportBug, L"Report a bug", L"Open", L"Gathers the logs and opens the bug report page.");
         Button(kAchievements, L"Achievements", L"Show", L"What you have unlocked so far.");
 
         dtr::ui::Make(s_window, Kind::Help, kHelp, L"", dtr::ui::kHelpX, dtr::ui::kHelpY, dtr::ui::kHelpW, dtr::ui::kHelpH);
-        dtr::ui::Make(s_window, Kind::Foot, kHandheld, L"Handheld preset", 60, 982, 330, 66,
+        dtr::ui::Make(s_window, Kind::Foot, kHandheld, L"Handheld preset", 60, 960, 330, 66,
                       L"For handheld PCs (Ryzen Z1 Extreme and similar): 720p upscaled with AMD FSR, FXAA, 40 FPS, V-Sync on, shaders built before play.");
-        dtr::ui::Make(s_window, Kind::Note, kUpdateText, L"", 566, 984, 900, 34);
-        dtr::ui::Make(s_window, Kind::Note, kStatus, L"", 566, 1020, 900, 34);
-        dtr::ui::Make(s_window, Kind::Play, kPlay, L"Play", 1500, 964, 380, 100, L"Saves your settings and starts Dead to Rights Retribution.");
+        dtr::ui::Make(s_window, Kind::Note, kUpdateText, L"", 560, 972, 900, 34);
+        dtr::ui::Make(s_window, Kind::Note, kStatus, L"", 560, 1008, 900, 34);
+        dtr::ui::Make(s_window, Kind::Play, kPlay, L"Play", 1500, 956, 360, 100, L"Saves your settings and starts Dead to Rights Retribution.");
         for (int i = int(s_sections.size()); i-- > 0;)   // the sections come first for Tab and the arrow keys
             SetWindowPos(Item(kTabFirst + i), HWND_TOP, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
         ShowSection(0);
@@ -1536,23 +1531,13 @@ namespace
         pad.testText = kPadText;
         pad.tabEnter = VK_RIGHT;
         pad.lit = [] { return dtr::ui::s_lit; };
-        pad.tab = [] { return Item(dtr::customise::IsOpen() ? int(dtr::customise::kThing) : kTabFirst + s_section); };
+        pad.tab = [] { return Item(kTabFirst + s_section); };
         pad.section = [](int by) {
-            if (dtr::customise::IsOpen())
-            {
-                dtr::customise::Turn(float(by) * 0.3f, 0);
-                return;
-            }
             const int count = int(s_sections.size());
             ShowSection((s_section + by + count) % count);
             SetFocus(Item(kTabFirst + s_section));
         };
         pad.play = [] {
-            if (dtr::customise::IsOpen())
-            {
-                PostMessageW(s_window, WM_COMMAND, dtr::customise::kSave, 0);
-                return;
-            }
             if (IsWindowEnabled(Item(kPlay)))
                 PostMessageW(s_window, WM_COMMAND, kPlay, 0);
         };
@@ -1574,12 +1559,9 @@ namespace
         switch (msg)
         {
         case WM_COMMAND:
-            if (dtr::customise::Command(LOWORD(wp)))
-                return 0;
             switch (LOWORD(wp))
             {
             case kPlay: Play(); return 0;
-            case kEditor: OpenEditor(); return 0;
             case kTabFirst ... kTabFirst + 15: ShowSection(LOWORD(wp) - kTabFirst); return 0;
             case kHandheld:
                 // Handheld PCs (Ryzen Z1 Extreme class): 720p + FSR, FXAA, 40 FPS, shaders built first.
@@ -1656,13 +1638,7 @@ namespace
             }
             return 0;
         }
-        case WM_MOUSEWHEEL:
-            if (dtr::customise::IsOpen())
-                dtr::customise::Wheel(GET_WHEEL_DELTA_WPARAM(wp), { GET_X_LPARAM(lp), GET_Y_LPARAM(lp) });
-            return 0;
         case WM_CLOSE:
-            if (dtr::customise::IsOpen() && !dtr::customise::MayLeave())
-                return 0;
             SaveSettings();   // keep changes even without playing
             DestroyWindow(hwnd);
             return 0;
@@ -1685,6 +1661,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show)
     s_dir = fs::path(self).parent_path();
     s_iniPath = s_dir / "dtr.ini";
     s_gameDir = FindGame();
+    dtr::gameart::Disc() = s_gameDir;   // the game's own letters
     s_hddDir = s_gameDir.empty() ? s_dir / "game" / "hdd" : s_gameDir.parent_path() / "hdd";
     // First start (no dtr.ini yet): resolution and anti-aliasing to suit the
     // graphics card, rather than the same for every PC.
@@ -1754,9 +1731,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show)
             {
                 if (i + 2 < argc)   // --snapshot <file.png> <section>
                     ShowSection(_wtoi(argv[i + 2]));
-                if (i + 2 < argc && !wcsncmp(argv[i + 2], L"editor", 6))   // the editor, with what it shows
-                    OpenEditor(_wtoi(argv[i + 2] + 6));
-                else if (i + 3 < argc && size_t(_wtoi(argv[i + 3])) < s_sections[size_t(s_section)].rows.size())   // ... <chosen row>
+                if (i + 3 < argc && size_t(_wtoi(argv[i + 3])) < s_sections[size_t(s_section)].rows.size())   // ... <chosen row>
                     dtr::ui::Light(s_sections[size_t(s_section)].rows[size_t(_wtoi(argv[i + 3]))]);
                 UpdateWindow(s_window);
                 MSG pending;

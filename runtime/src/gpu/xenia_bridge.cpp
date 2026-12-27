@@ -32,6 +32,7 @@
 #define STBI_NO_STDIO
 #include "stb_image.h"
 #include "../menu_art.h"
+#include "../../../launcher/gameart.h"
 #define STB_IMAGE_WRITE_STATIC
 #define STB_IMAGE_WRITE_IMPLEMENTATION
 #include "stb_image_write.h"
@@ -429,6 +430,7 @@ namespace
     ImFont* s_fontTitleSmall = nullptr;   // the same for small sizes: shrunk that far, the large one loses its thin strokes
     // The game's menus are in a heavy narrow Helvetica: Arial Bold, narrowed (NarrowFonts) into
     // what Arial Narrow is, as not every Windows has that one.
+    void LoadGameLetters(ImGuiIO& io);
     void LoadOverlayFonts(ImGuiIO& io)
     {
         static const char* kFiles[] = {
@@ -461,6 +463,70 @@ namespace
         if (!s_fontTitle)
             s_fontTitle = s_fontBold;
         dtr::renderer_host::Log(s_fontRegular ? "Overlay: UI font loaded" : "Overlay: no UI font found - Xenia's bitmap font");
+        LoadGameLetters(io);
+    }
+    // The game's own letters (gameart.h), in four sizes, over the font the
+    // rest comes from. They are added to the fonts' picture as they are.
+    struct GameLetter { ImFont* font; int rect; const dtr::gameart::Glyph* from; };
+    std::vector<std::pair<float, ImFont*>> s_gameFonts;   // by size, smallest first
+    void LoadGameLetters(ImGuiIO& io)
+    {
+        const auto& art = dtr::gameart::Get();
+        const char* base = nullptr;
+        for (const char* path : { "C:\\Windows\\Fonts\\arialbd.ttf", "C:\\Windows\\Fonts\\segoeuib.ttf", "/usr/share/fonts/liberation-sans/LiberationSans-Bold.ttf",
+                                  "/usr/share/fonts/truetype/liberation/LiberationSans-Bold.ttf", "/usr/share/fonts/liberation/LiberationSans-Bold.ttf",
+                                  "/usr/share/fonts/google-noto/NotoSans-Bold.ttf", "/usr/share/fonts/noto/NotoSans-Bold.ttf", "/usr/share/fonts/truetype/noto/NotoSans-Bold.ttf",
+                                  "/usr/share/fonts/dejavu-sans-fonts/DejaVuSans-Bold.ttf", "/usr/share/fonts/TTF/DejaVuSans-Bold.ttf", "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf" })
+            if (std::error_code ec; !base && std::filesystem::exists(path, ec))
+                base = path;
+        if (art.faces.empty() || !base)
+        {
+            dtr::renderer_host::Log("Overlay: the game's own letters aren't there - the system's instead");
+            return;
+        }
+        static const ImWchar kRest[] = { 0x0020, 0x0020, 0x2013, 0x2026, 0x2190, 0x2193, 0 };
+        std::vector<GameLetter> letters;
+        for (const auto& face : art.faces)
+        {
+            ImFont* font = io.Fonts->AddFontFromFileTTF(base, face.em, nullptr, kRest);
+            if (!font)
+                return;
+            for (int c = 33; c < 256; c++)
+                if (const auto& g = face.glyph[size_t(c)]; g.there && g.w)   // with an empty edge: ImGui packs these side by side
+                    letters.push_back({ font, io.Fonts->AddCustomRectFontGlyph(font, ImWchar(c), g.w + 4, g.h + 4, g.step, ImVec2(float(g.left - 2), float(g.top - 2))), &g });
+            s_gameFonts.push_back({ face.em, font });
+        }
+        unsigned char* pixels = nullptr;
+        int wide = 0, high = 0;
+        io.Fonts->GetTexDataAsRGBA32(&pixels, &wide, &high);   // builds it; Xenia uploads the same pixels
+        for (const auto& l : letters)
+        {
+            const ImFontAtlasCustomRect* r = io.Fonts->GetCustomRectByIndex(l.rect);
+            if (!pixels || !r->IsPacked())
+                continue;
+            for (int y = 0; y < l.from->h + 4; y++)
+                for (int x = 0; x < l.from->w + 4; x++)
+                {
+                    uint8_t* to = pixels + (size_t(r->Y + y) * size_t(wide) + size_t(r->X + x)) * 4;
+                    to[0] = to[1] = to[2] = 255, to[3] = 0;
+                }
+            for (int y = 0; y < l.from->h; y++)
+                std::memcpy(pixels + (size_t(r->Y + y + 2) * size_t(wide) + r->X + 2) * 4, &art.letters.rgba[(size_t(l.from->y + y) * size_t(art.letters.w) + size_t(l.from->x)) * 4], size_t(l.from->w) * 4);
+        }
+        // Theirs are placed from the line they stand on, ImGui's from the top.
+        for (size_t i = 0; i < s_gameFonts.size(); i++)
+        {
+            ImFont* font = s_gameFonts[i].second;
+            for (ImFontGlyph& g : font->Glyphs)
+                if (g.Codepoint > 32 && g.Codepoint < 256)
+                    g.Y0 += font->Ascent, g.Y1 += font->Ascent;
+                else if (g.Codepoint == 32)
+                    g.AdvanceX = art.faces[i].glyph[32].step;
+                else
+                    g.X0 *= 0.82f, g.X1 *= 0.82f, g.AdvanceX *= 0.82f;
+            font->BuildLookupTable();
+        }
+        dtr::renderer_host::Log("Overlay: the game's own letters loaded");
     }
     // Once the fonts are drawn: their letters narrower, the same pictures.
     void NarrowFonts()
@@ -1233,13 +1299,13 @@ namespace
         }
 
         // ---- Drawing in the style of the game's own menus ----
-        // Grey paper with a dark slanted strip and blood-red strokes, white brush lettering down
-        // the strip; heavy narrow letters, the chosen section in red; the options in a torn dark
-        // box; sliders painted with a brush. The pictures: tools/make_menu_art.py.
-        static constexpr ImU32 kBlack = IM_COL32(6, 5, 5, 255), kSilver = IM_COL32(158, 156, 154, 255), kBone = IM_COL32(206, 204, 200, 255),
-                               kWhite = IM_COL32(255, 255, 255, 255), kIce = IM_COL32(236, 40, 32, 255), kOff = IM_COL32(112, 109, 108, 255),
-                               kBlood = IM_COL32(150, 8, 10, 255), kRed = IM_COL32(214, 24, 20, 255), kTrack = IM_COL32(66, 62, 61, 255),
-                               kHelpInk = IM_COL32(232, 148, 60, 255);
+        // Torn black ink the game shows through, its own worn letters in off-white (gameart.h, from
+        // the player's disc), the chosen one in red with an arrow before it, worn bars for sliders.
+        // The pictures: tools/make_menu_art.py.
+        static constexpr ImU32 kBlack = IM_COL32(0, 0, 0, 255), kSilver = IM_COL32(172, 170, 148, 255), kBone = IM_COL32(228, 226, 194, 255),
+                               kWhite = IM_COL32(255, 255, 246, 255), kIce = IM_COL32(240, 34, 52, 255), kOff = IM_COL32(112, 110, 98, 255),
+                               kBlood = IM_COL32(128, 12, 26, 255), kRed = IM_COL32(204, 22, 44, 255), kTrack = IM_COL32(84, 82, 74, 255),
+                               kHelpInk = IM_COL32(214, 212, 196, 255), kInk = IM_COL32(34, 32, 31, 255);
         static ImU32 Fade(ImU32 c, float a)
         {
             return (c & ~IM_COL32_A_MASK) | (ImU32(((c >> IM_COL32_A_SHIFT) & 0xFF) * std::clamp(a, 0.0f, 1.0f)) << IM_COL32_A_SHIFT);
@@ -1256,22 +1322,27 @@ namespace
             else
                 dl->AddRectFilled(lo, hi, Fade(col, 0.6f));
         }
-        // Behind the chosen item: one stroke of a brush full of blood.
-        static void Lit(ImDrawList* dl, ImVec2 lo, ImVec2 hi, float a = 1.0f) { Art(dl, "stroke", lo, hi, Fade(kBlood, a)); }
-        // Beside the chosen section: a dab of it.
-        static void Dab(ImDrawList* dl, ImVec2 c, float r) { Art(dl, "stroke", ImVec2(c.x - r * 1.5f, c.y - r * 0.62f), ImVec2(c.x + r * 1.5f, c.y + r * 0.62f), kRed); }
+        // Behind a pop-up's name: one pull of the brush.
+        static void Lit(ImDrawList* dl, ImVec2 lo, ImVec2 hi, float a = 1.0f) { Art(dl, "stroke", lo, hi, Fade(kRed, a)); }
+        // Before the chosen item: the menus' arrow.
+        static void Marker(ImDrawList* dl, ImVec2 c, float s, ImU32 col) { dl->AddTriangleFilled(ImVec2(c.x, c.y - s * 0.72f), ImVec2(c.x + s * 1.25f, c.y), ImVec2(c.x, c.y + s * 0.72f), col); }
         // The torn dark box the options are on, a little larger than its inside.
         static void Panel(ImDrawList* dl, ImVec2 lo, ImVec2 hi, float em, int alpha = 255)
         {
             Art(dl, "box", ImVec2(lo.x - em * 0.7f, lo.y - em * 0.7f), ImVec2(hi.x + em * 0.7f, hi.y + em * 0.7f), IM_COL32(255, 255, 255, alpha));
         }
-        // A button: a stroke of ink, of blood when chosen.
+        // A button: a pull of the brush in ink, red when chosen.
         static void Key(ImDrawList* dl, ImVec2 lo, ImVec2 hi, bool hot, bool onRow = false)
         {
-            Art(dl, "stroke", lo, hi, onRow ? (hot ? IM_COL32(12, 4, 4, 255) : IM_COL32(86, 82, 80, 255)) : hot ? kBlood : IM_COL32(10, 9, 9, 255));
+            Art(dl, "stroke", lo, hi, hot ? kRed : onRow ? IM_COL32(58, 55, 52, 255) : kInk);
         }
         static ImFont* TitleFont(float size)
         {
+            for (auto& [em, font] : s_gameFonts)
+                if (em >= size * 0.85f)
+                    return font;
+            if (!s_gameFonts.empty())
+                return s_gameFonts.back().second;
             return size < kOverlayFontPx * 0.8f && s_fontTitleSmall ? s_fontTitleSmall : s_fontTitle ? s_fontTitle : ImGui::GetFont();
         }
         static std::string Upper(const char* text)
@@ -1382,8 +1453,8 @@ namespace
             ImDrawList* dl = ImGui::GetWindowDrawList();
             float split = lo.x + s_rowWidth * 0.43f;
             if (s_rowLit)
-                Lit(dl, lo, hi);
-            Lettered(dl, em * 1.08f, ImVec2(lo.x + em * 1.1f, (lo.y + hi.y) * 0.5f), s_rowLit ? kWhite : kSilver, label, split - lo.x - em * 1.3f);
+                Marker(dl, ImVec2(lo.x + em * 0.15f, (lo.y + hi.y) * 0.5f), em * 0.42f, kIce);
+            Lettered(dl, em * 1.08f, ImVec2(lo.x + em * 1.1f, (lo.y + hi.y) * 0.5f), s_rowLit ? kIce : kBone, label, split - lo.x - em * 1.3f);
             s_valueX = split + em * 0.35f;
             s_valueW = hi.x - s_valueX - em * 0.2f;
             ImGui::SetCursorScreenPos(ImVec2(s_valueX, lo.y + (h - ImGui::GetFrameHeight()) * 0.5f));
@@ -1438,12 +1509,12 @@ namespace
             const float room = s_valueW - arrow * 2;
             ImDrawList* dl = ImGui::GetWindowDrawList();
             const ImVec2 lo(s_valueX + arrow, y - em * 0.4f);
-            const float w = Lettered(dl, em * 1.08f, ImVec2(lo.x, y + em * 0.53f), s_rowLit ? kWhite : dimmed ? kOff : kBone, text, room);
+            const float w = Lettered(dl, em * 1.08f, ImVec2(lo.x, y + em * 0.53f), s_rowLit ? kIce : dimmed ? kOff : kBone, text, room);
             // The arrows, on the lit row. On and Off have one, on the side the value can move to.
             if (s_rowLit && lamp != 0)
-                Chevron(dl, ImVec2(s_valueX + arrow * 0.5f, y + em * 0.55f), em * 0.30f, -1, kWhite);
+                Chevron(dl, ImVec2(s_valueX + arrow * 0.5f, y + em * 0.55f), em * 0.30f, -1, kIce);
             if (s_rowLit && lamp != 1)
-                Chevron(dl, ImVec2(lamp >= 0 ? lo.x + w + arrow * 0.5f : s_valueX + s_valueW - arrow * 0.5f - em * 0.5f, y + em * 0.55f), em * 0.30f, 1, kWhite);
+                Chevron(dl, ImVec2(lamp >= 0 ? lo.x + w + arrow * 0.5f : s_valueX + s_valueW - arrow * 0.5f - em * 0.5f, y + em * 0.55f), em * 0.30f, 1, kIce);
         }
 
         static bool RowCheck(const char* label, bool* v, const char* help = nullptr)
@@ -1512,7 +1583,7 @@ namespace
             return changed;
         }
 
-        // A stroke of dry ink, red as far as the value, and the number at its right.
+        // A worn bar, light as far as the value, and the number at its right.
         static bool Slider(const char* id, int* v, int lo, int hi, const char* format = "%d")
         {
             float em = ImGui::GetFontSize(), side = em * 0.75f, w = s_valueW - em * 4.6f - side * 2;
@@ -1533,18 +1604,16 @@ namespace
             ImVec2 a = ImGui::GetItemRectMin(), b = ImGui::GetItemRectMax();
             float inner = b.x - a.x - 4, grab = std::min(std::max(inner / (hi - lo + 1), ImGui::GetStyle().GrabMinSize), inner);
             float x0 = a.x + 2 + grab * 0.5f, x1 = b.x - 2 - grab * 0.5f, y = (a.y + b.y) * 0.5f;
-            const float t = float(*v - lo) / float(hi - lo), x = x0 + (x1 - x0) * t, half = em * 0.46f, u = Line(em);
+            const float t = float(*v - lo) / float(hi - lo), x = x0 + (x1 - x0) * t, half = em * 0.46f;
             ImDrawList* dl = ImGui::GetWindowDrawList();
             Art(dl, "bar", ImVec2(x0, y - half), ImVec2(x1, y + half), kTrack);
             dl->PushClipRect(ImVec2(x0, y - half * 2), ImVec2(x, y + half * 2), true);
-            Art(dl, "bar", ImVec2(x0, y - half), ImVec2(x1, y + half), s_rowLit ? kRed : kBlood);
+            Art(dl, "bar", ImVec2(x0, y - half), ImVec2(x1, y + half), s_rowLit ? kRed : kBone);
             dl->PopClipRect();
-            if (s_rowLit)   // red on red: where it ends, in white
-                dl->AddRectFilled(ImVec2(x - u, y - half * 1.15f), ImVec2(x + u, y + half * 1.15f), kWhite);
             char text[32];
             std::snprintf(text, sizeof(text), format, *v);
-            float tw = ImGui::CalcTextSize(text).x;
-            dl->AddText(ImVec2(s_valueX + s_valueW - em * 0.75f - tw, y - em * 0.5f), s_rowLit ? kWhite : kBone, text);
+            const float tw = Lettered(nullptr, em * 1.08f, a, 0, text);
+            Lettered(dl, em * 1.08f, ImVec2(s_valueX + s_valueW - em * 0.75f - tw, y), s_rowLit ? kIce : kBone, text);
             return changed;
         }
 
@@ -1575,7 +1644,7 @@ namespace
             float em = ImGui::GetFontSize();
             ImGui::SetCursorScreenPos(ImVec2(s_rowAt.x + em * 0.4f, s_rowAt.y + em * 0.25f));
             ImGui::PushTextWrapPos(0);
-            ImGui::TextColored(ImVec4(0.98f, 0.66f, 0.30f, 1.0f), "%s", text);   // firelight: needs attention
+            ImGui::TextColored(ImVec4(0.94f, 0.30f, 0.32f, 1.0f), "%s", text);   // red: needs attention
             ImGui::PopTextWrapPos();
             s_rowAt.y = ImGui::GetItemRectMax().y + em * 0.35f;
         }
@@ -1591,7 +1660,7 @@ namespace
                 Panel(dl, a, ImVec2(a.x + s.x, a.y + s.y), em);
             dl->PopClipRect();
         }
-        // Its name, on a stroke of blood.
+        // Its name, on a pull of the brush.
         static void Title(ImDrawList* dl, ImVec2 lo, ImVec2 hi, float em, const char* text)
         {
             const float size = em * 1.5f, room = hi.x - lo.x - em * 5.0f, w = std::min(Lettered(nullptr, size, lo, 0, text), room), y = lo.y + em * 1.7f;
@@ -1896,7 +1965,7 @@ namespace
                 return;
 #endif
             bool skip = dtr::options::SkipIntro();
-            if (RowCheck("Skip intro movies", &skip, "Straight to the title screen at startup (no logo and legal movies)."))
+            if (RowCheck(GAME_DTR ? "Skip the startup logos" : "Skip intro movies", &skip, "Straight to the title screen once the game has loaded."))
                 dtr::options::SetSkipIntro(skip);
             bool backups = dtr::options::SaveBackups();
             if (RowCheck("Back up saves at start", &backups,
@@ -2052,21 +2121,23 @@ namespace
 #elif GAME_FR
                 Row("Field of view", "Horizontal, in degrees at 16:9 (wider screens see more at the sides). 52 is the game's own.");
 #else
-                Row("Field of view", "Horizontal, in degrees at 16:9. 83 is the game's own; cutscenes keep their framing.");
+                Row("Field of view", GAME_DTR ? "Horizontal, in degrees at 16:9. 65 is the game's own; cutscenes keep their framing." : "Horizontal, in degrees at 16:9. 83 is the game's own; cutscenes keep their framing.");
 #endif
                 Slider("##camfov", &pick, dtr::options::kMinCameraFov, dtr::options::kMaxCameraFov, "%d\xC2\xB0");
                 if (pick != fov)
                     dtr::options::SetCameraFov(pick);
             }
 #endif
-#if GAME_QT
+#if GAME_QT || GAME_DTR
             {
                 int aim = dtr::options::AimView(), pick = aim;
-                Row("View while aiming", "100% is the game's own zoom. Higher zooms in less when you hold aim; scopes keep their zoom.");
+                Row("View while aiming", "100% is the game's own zoom. Higher zooms in less when you hold aim.");
                 Slider("##aimview", &pick, dtr::options::kMinAimView, dtr::options::kMaxAimView, "%d%%");
                 if (pick != aim)
                     dtr::options::SetAimView(pick);
             }
+#endif
+#if GAME_QT
             {
                 int size = dtr::options::CrosshairSize(), pick = size;
                 Row("Crosshair size", "100% is the game's own.");
@@ -2112,6 +2183,55 @@ namespace
             EndRows();
         }
 #endif
+
+        // The game's own effects (dtr_effects.cpp), and looks laid over the picture.
+        void TabEffects()
+        {
+            if (!BeginRows("effects"))
+                return;
+            {
+                using namespace dtr::options;
+                const Effects was{ Bloom(), MotionStrength(), DofStrength(), ColourStrength(), ShakeStrength() };
+                Effects e = was;
+                Row("Glow", "The glow round bright things. 100% is the game's own.");
+                Slider("##glow", &e.glow, 0, 100, "%d%%");
+                Row("Motion blur", "How much a moving camera blurs the picture. 100% is the game's own.");
+                Slider("##motion", &e.motion, 0, 100, "%d%%");
+                Row("Distance blur", "How blurred things far away are. 100% is the game's own.");
+                Slider("##distance", &e.distance, 0, 100, "%d%%");
+                Row("Colour effects", "The colours of Shadow's eyes, focus mode and story moments. 100% is the game's own.");
+                Slider("##coloureffects", &e.colour, 0, 100, "%d%%");
+                Row("Camera shake", "How much hits and explosions shake the camera. 100% is the game's own.");
+                Slider("##shake", &e.shake, 0, 100, "%d%%");
+                if (std::memcmp(&was, &e, sizeof(e)))
+                    SetEffects(e);
+            }
+            {
+                int sf = dtr::options::ScreenFilter(), sfs = dtr::options::ScreenFilterStrength();
+                int nsf = sf, nsfs = sfs;
+                // Ids as in dtr_colour.h.
+                static const int kFilterIds[] = { 0, 1, 2, 3, 5, 9 };
+                static const char* kFilters[] = { "Off", "Film Grit (film grain)", "Cold Front (drained, red kept)",
+                                                  "Comic Ink", "Arcade (CRT)", "Vivid (rich colour)" };
+                int pickIndex = 0;
+                for (int i = 0; i < 6; i++)
+                    if (kFilterIds[i] == sf)
+                        pickIndex = i;
+                if (RowCombo("Screen filter", &pickIndex, kFilters, 6, "A look laid over the final picture. The menus here are not affected."))
+                    nsf = kFilterIds[std::clamp(pickIndex, 0, 5)];
+                if (nsf != 0)
+                {
+                    Row("Filter strength");
+                    Slider("##filterstrength", &nsfs, 0, 100, "%d%%");
+                }
+                if (nsf != sf || nsfs != sfs)
+                {
+                    dtr::options::SetScreenFilter(nsf, nsfs);
+                    ApplyPostProcessing();
+                }
+            }
+            EndRows();
+        }
 
         void TabGraphics()
         {
@@ -2159,47 +2279,6 @@ namespace
                     dtr::options::SetColour(nb, nc, ng, ns);
                     ApplyPostProcessing();
                 }
-                int sf = dtr::options::ScreenFilter(), sfs = dtr::options::ScreenFilterStrength();
-                int nsf = sf, nsfs = sfs;
-                // Ids as in dtr_colour.h.
-                static const int kFilterIds[] = { 0, 1, 2, 3, 5, 9 };
-                static const char* kFilters[] = { "Off", "Film Grit (film grain)", "Cold Front (drained, red kept)",
-                                                  "Comic Ink", "Arcade (CRT)", "Vivid (rich colour)" };
-                int pickIndex = 0;
-                for (int i = 0; i < 6; i++)
-                    if (kFilterIds[i] == sf)
-                        pickIndex = i;
-                if (RowCombo("Screen filter", &pickIndex, kFilters, 6, "A look laid over the final picture. The menus here are not affected."))
-                    nsf = kFilterIds[std::clamp(pickIndex, 0, 5)];
-                if (nsf != 0)
-                {
-                    Row("Filter strength");
-                    Slider("##filterstrength", &nsfs, 0, 100, "%d%%");
-                }
-                if (nsf != sf || nsfs != sfs)
-                {
-                    dtr::options::SetScreenFilter(nsf, nsfs);
-                    ApplyPostProcessing();
-                }
-#if GAME_DTR
-                {
-                    using namespace dtr::options;
-                    const Effects was{ Bloom(), MotionStrength(), DofStrength(), ColourStrength(), ShakeStrength() };
-                    Effects e = was;
-                    Row("Glow", "The glow round bright things. 100% is the game's own.");
-                    Slider("##glow", &e.glow, 0, 100, "%d%%");
-                    Row("Motion blur", "How much a moving camera blurs the picture. 100% is the game's own.");
-                    Slider("##motion", &e.motion, 0, 100, "%d%%");
-                    Row("Distance blur", "How blurred things far away are. 100% is the game's own.");
-                    Slider("##distance", &e.distance, 0, 100, "%d%%");
-                    Row("Colour effects", "The colours of Shadow's eyes, focus mode and story moments. 100% is the game's own.");
-                    Slider("##coloureffects", &e.colour, 0, 100, "%d%%");
-                    Row("Camera shake", "How much hits and explosions shake the camera. 100% is the game's own.");
-                    Slider("##shake", &e.shake, 0, 100, "%d%%");
-                    if (std::memcmp(&was, &e, sizeof(e)))
-                        SetEffects(e);
-                }
-#endif
                 if (nb != 0 || nc != 100 || ng != 100 || ns != 100)
                 {
                     if (RowButton("Picture", "Reset", "Brightness, contrast, gamma and colour back to the game's own."))
@@ -2560,16 +2639,23 @@ namespace
         }
 #endif
 
-#if GAME_AFRO
+#if GAME_AFRO || GAME_DTR
         // Cheats (dtr_cheats.cpp): they work at once, in the middle of a fight too.
         void TabCheats()
         {
             if (!BeginRows("cheats"))
                 return;
             static const struct { const char* label; const char* help; bool (*get)(); void (*set)(bool); } kRows[] = {
+#if GAME_DTR
+                { "God mode", "Hits take no health off Jack or Shadow. Falling to your death still kills.", dtr::options::GodMode, dtr::options::SetGodMode },
+                { "One-hit kills", "Any hit of yours kills an enemy. Turn it off if a boss fight gets stuck.", dtr::options::OneHitKills, dtr::options::SetOneHitKills },
+                { "Endless ammo", "Your guns never run out or need reloading.", dtr::options::InfiniteAmmo, dtr::options::SetInfiniteAmmo },
+                { "Endless focus", "Focus mode never runs out.", dtr::options::InfiniteGauge, dtr::options::SetInfiniteGauge },
+#else
                 { "God mode", "Hits take no health off you. Turn it off for the first boss: the story needs you to lose.", dtr::options::GodMode, dtr::options::SetGodMode },
                 { "One-hit kills", "Any hit of yours kills an enemy. Turn it off if a boss fight gets stuck.", dtr::options::OneHitKills, dtr::options::SetOneHitKills },
                 { "Infinite focus", "Your focus never runs out.", dtr::options::InfiniteGauge, dtr::options::SetInfiniteGauge },
+#endif
             };
             for (const auto& row : kRows)
             {
@@ -2583,12 +2669,12 @@ namespace
 
         void DrawSettings(ImGuiIO& io, float scale)
         {
-            // In the look of the game's own menus (Drawing, above): the brush lettering and the
-            // sections along the slanted strip (the controller's "ring" in the code below), the
+            // In the look of the game's own menus (Drawing, above): the open section's name, the
+            // sections in a list at the left (the controller's "ring" in the code below), the
             // options in the torn box, a line of help and the buttons under it.
             ApplyStyle(scale);
             const float em = ImGui::GetFontSize(), u = std::max(1.0f, em / 16.0f);
-            ImGui::GetBackgroundDrawList()->AddRectFilled(ImVec2(0, 0), io.DisplaySize, IM_COL32(0, 0, 0, 110));   // the game steps back
+            ImGui::GetBackgroundDrawList()->AddRectFilled(ImVec2(0, 0), io.DisplaySize, IM_COL32(0, 0, 0, 70));   // the game steps back
             ImVec2 size(std::min(em * 56, io.DisplaySize.x * 0.97f), std::min(em * 33, io.DisplaySize.y * 0.95f));
             // In the middle, on opening and whenever the screen (or the text) changes size.
             static ImVec4 placed;
@@ -2620,13 +2706,14 @@ namespace
                 return;
             }
 
-            struct Section { const char* name; const char* hint; std::function<void()> draw; const char* ink; };
+            struct Section { const char* name; const char* hint; std::function<void()> draw; };
             const Section sections[] = {
-                { "General", "Language, button prompts and saves.", [&] { TabGeneral(); }, "ink_general" },
-                { "Display", "Window, resolution, field of view and V-Sync.", [&] { TabDisplay(); }, "ink_display" },
-                { "Graphics", "Anti-aliasing, scaling and the look of the picture.", [&] { TabGraphics(); }, "ink_graphics" },
-                { "Performance", "Frame rate and shader loading.", [&] { TabPerformance(); }, "ink_performance" },
-                { "Controls", "Controller, mouse and keyboard.", [&] { TabControls(); }, "ink_controls" },
+                { "General", "Language, button prompts and saves.", [&] { TabGeneral(); } },
+                { "Display", "Window, resolution, field of view and V-Sync.", [&] { TabDisplay(); } },
+                { "Graphics", "Anti-aliasing, scaling and the look of the picture.", [&] { TabGraphics(); } },
+                { "Effects", "The game's own blur, glow and shake, and looks laid over the picture.", [&] { TabEffects(); } },
+                { "Performance", "Frame rate and shader loading.", [&] { TabPerformance(); } },
+                { "Controls", "Controller, mouse and keyboard.", [&] { TabControls(); } },
 #if GAME_LP2
                 { "Cheats", "God mode, ammo, thermal energy and the Battle Gauge.", [&] { TabCheats(); } },
 #endif
@@ -2639,10 +2726,13 @@ namespace
 #if GAME_DWG3
                 { "Cheats", "God mode, infinite SP and infinite boost, for each player.", [&] { TabCheats(); } },
 #endif
-#if GAME_AFRO
-                { "Cheats", "God mode, one-hit kills and focus.", [&] { TabCheats(); }, "ink_cheats" },
+#if GAME_DTR
+                { "Cheats", "All off unless you turn them on. They work at once.", [&] { TabCheats(); } },
 #endif
-                { "Achievements", "What you have unlocked so far.", [&] { DrawAchievements(scale); }, "ink_achievements" },
+#if GAME_AFRO
+                { "Cheats", "God mode, one-hit kills and focus.", [&] { TabCheats(); } },
+#endif
+                { "Achievements", "What you have unlocked so far.", [&] { DrawAchievements(scale); } },
             };
             constexpr int count = int(std::size(sections));
             s_tabCount = count;
@@ -2662,18 +2752,18 @@ namespace
             // On a screen too small for it the page is squeezed; everything keeps its place on it.
             const float ex = size.x / 56, ey = size.y / 33;
             auto at = [&](float x, float y) { return ImVec2(wp.x + x * ex, wp.y + y * ey); };
-            const ImVec2 bodyLo = at(24.6f, 6.0f), bodyHi = at(53.6f, 27.2f);
+            const ImVec2 bodyLo = at(17.6f, 6.0f), bodyHi = at(53.4f, 27.2f);
 
-            // ---- The page, the lettering on its strip and its heading ----
+            // ---- The page and its heading ----
             Art(dl, "menu", wp, we);
             {
-                const float tall = 20.5f * ey, wide = tall * 300 / 560;
-                const ImVec2 mid = at(6.6f, 16.6f);
-                Art(dl, sections[s_tabCurrent].ink ? sections[s_tabCurrent].ink : "ink_general", ImVec2(mid.x - wide * 0.5f, mid.y - tall * 0.5f), ImVec2(mid.x + wide * 0.5f, mid.y + tall * 0.5f));
-                Lettered(dl, em * 2.9f, at(9.7f, 3.3f), kWhite, sections[s_tabCurrent].name, 26 * ex);
-                Lettered(dl, em * 0.92f, at(10.3f, 5.4f), kSilver, "Recompiled for PC   " DTR_VERSION_SHOWN, 14 * ex);
+                Lettered(dl, em * 2.7f, at(17.4f, 3.6f), kWhite, sections[s_tabCurrent].name, 26 * ex);
+                const float wide = Lettered(nullptr, em * 0.92f, wp, 0, "Recompiled for PC  " DTR_VERSION_SHOWN);
+                Lettered(dl, em * 1.7f, at(3.2f, 3.0f), kBone, "Dead to Rights", 13 * ex);
+                Lettered(dl, em * 1.02f, at(3.3f, 4.55f), kRed, "Retribution", 13 * ex);
+                Lettered(dl, em * 0.92f, ImVec2(at(50.8f, 0).x - wide, at(0, 4.1f).y), kSilver, "Recompiled for PC  " DTR_VERSION_SHOWN);
                 const float close = em * 1.6f;
-                const ImVec2 x = at(53.4f, 2.6f);
+                const ImVec2 x = at(52.6f, 3.6f);
                 ImGui::SetCursorScreenPos(ImVec2(x.x - close * 0.5f, x.y - close * 0.5f));
                 ImGui::PushItemFlag(ImGuiItemFlags_NoNav, true);
                 if (ImGui::InvisibleButton("##close", ImVec2(close, close)))
@@ -2685,9 +2775,9 @@ namespace
                 dl->AddLine(ImVec2(x.x + d, x.y - d), ImVec2(x.x - d, x.y + d), col, 3 * u);
             }
 
-            // ---- The sections, stepping right along the strip; the chosen one in red ----
-            const float pitch = 2.35f * ey;
-            auto itemAt = [&](int i) { const float y = 8.6f + i * 2.35f; return at(11.4f + (y - 8.6f) * 0.27f, y); };   // its middle, where its name starts
+            // ---- The sections; the chosen one in red, with the arrow ----
+            const float pitch = 2.5f * ey;
+            auto itemAt = [&](int i) { return at(4.2f, 7.6f + float(i) * 2.5f); };   // its middle, where its name starts
             const int litBefore = s_sectionLit;
             s_sectionLit = -1;
             for (int i = 0; i < count; i++)
@@ -2695,7 +2785,7 @@ namespace
                 const ImVec2 name = itemAt(i);
                 ImGui::SetCursorScreenPos(ImVec2(name.x - em * 1.8f, name.y - pitch * 0.45f));
                 ImGui::PushID(i);
-                if (ImGui::InvisibleButton("section", ImVec2(em * 9.5f, pitch * 0.9f)))
+                if (ImGui::InvisibleButton("section", ImVec2(em * 13.0f, pitch * 0.9f)))
                 {
                     s_tabCurrent = i;
                     if (io.NavVisible)   // picked with a controller: on to its options
@@ -2724,12 +2814,12 @@ namespace
                 if (hot)
                     s_hint = sections[i].hint;
                 if (on)
-                    Dab(dl, ImVec2(name.x - em * 1.0f, name.y), em * 0.62f);
-                Lettered(dl, em * 1.5f, name, on ? (hot ? kIce : kRed) : hot ? kWhite : kSilver, sections[i].name, 9.0f * ex);
+                    Marker(dl, ImVec2(name.x - em * 1.05f, name.y), em * 0.6f, hot ? kIce : kRed);
+                Lettered(dl, em * 1.55f, name, on ? (hot ? kIce : kRed) : hot ? kWhite : kBone, sections[i].name, 12.0f * ex);
             }
 
             // ---- The options, in the dark panel ----
-            Panel(dl, bodyLo, bodyHi, em, 205);   // the figure on the page shows through
+            Panel(dl, bodyLo, bodyHi, em, 150);
             ImGui::SetCursorScreenPos(ImVec2(bodyLo.x, bodyLo.y + em * 0.3f));
             ImGui::PushID(s_tabCurrent);   // each section keeps its own scroll position
             if (ImGui::BeginChild("options", ImVec2(bodyHi.x - bodyLo.x, bodyHi.y - bodyLo.y - em * 0.5f), false,
@@ -2746,9 +2836,13 @@ namespace
             // ---- The help line, under the panel ----
             {
                 const char* hint = s_hint ? s_hint : sections[s_tabCurrent].hint;
-                const float room = 41 * ex, ts = em * 1.04f, w = std::min(Lettered(nullptr, ts, wp, 0, hint), room);
-                const ImVec2 mid = at(39.1f, 28.7f);
-                Lettered(dl, ts, ImVec2(std::min(mid.x - w * 0.5f, at(54.0f, 0).x - w), mid.y), kHelpInk, hint, room);
+                const float room = 36 * ex;
+                ImFont* font = ImGui::GetFont();
+                float ts = em * 1.0f;
+                const float w = Measure(font, ts, hint).x;
+                if (w > room)
+                    ts *= room / w;
+                dl->AddText(font, ts, ImVec2(at(17.6f, 0).x, at(0, 28.6f).y - ts * 0.55f), kHelpInk, hint);
             }
 
             // ---- The foot: what it can do, and the buttons ----
@@ -2781,8 +2875,8 @@ namespace
                     pad = false;
                 float y = footY, x = at(53.8f, 0).x, ts = em * 1.0f;
                 auto words = [&](const char* text) {   // right to left
-                    x -= Measure(ImGui::GetFont(), ts, text).x;
-                    dl->AddText(ImGui::GetFont(), ts, ImVec2(x, y - ts * 0.55f), kWhite, text);
+                    x -= Lettered(nullptr, ts, wp, 0, text);
+                    Lettered(dl, ts, ImVec2(x, y), kBone, text);
                     x -= em * 0.4f;
                 };
                 auto key = [&](const char* name) {   // the same buttons as in the game

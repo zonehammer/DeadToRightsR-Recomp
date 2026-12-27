@@ -195,7 +195,7 @@ if(WIN32)
     set_target_properties(DTRLauncher PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/runtime)
     target_compile_definitions(DTRLauncher PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN)
     target_include_directories(DTRLauncher PRIVATE ${DTR_VERSION_INCLUDE} ${CMAKE_SOURCE_DIR}/runtime/src)
-    file(GLOB DTR_MENU_ART CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/launcher/art/*.png)   # inside the exe (launcher.rc)
+    file(GLOB DTR_MENU_ART CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/launcher/art/*.png ${CMAKE_CURRENT_SOURCE_DIR}/launcher/art/*.jpg)   # inside the exe (launcher.rc)
     target_link_libraries(DTRLauncher PRIVATE comctl32 comdlg32 shell32 winhttp advapi32 winmm ole32 windowscodecs uuid dxgi gdiplus)
     if(DTR_HAVE_SDL)   # controllers in the launcher, as in the game
         target_link_libraries(DTRLauncher PRIVATE SDL2::SDL2-static)

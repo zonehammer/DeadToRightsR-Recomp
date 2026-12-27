@@ -1,9 +1,8 @@
 // The launcher's window, in the same style as the F1 menu in the game (xenia_bridge.cpp,
-// DrawSettings), after Dead to Rights Retribution's own menus: grey paper with a dark slanted strip and
-// blood-red brush strokes, white brush lettering down the strip, the open section's name in
-// heavy narrow letters, the sections stepping down along the strip with the chosen one in red,
-// the options in a torn dark box and sliders painted with a brush. The pictures are made by
-// tools/make_menu_art.py (launcher/art) and are inside the exe.
+// DrawSettings), after Dead to Rights Retribution's own menus: torn black ink over a dark picture,
+// worn narrow letters in off-white (the game's own, gameart.h, from the player's disc), the chosen
+// one in red with an arrow before it. The pictures are made by tools/make_menu_art.py
+// (launcher/art) and are inside the exe.
 // Positions are in units of a 1920 x 1080 page; K() scales them to the window.
 //
 // Every option is one child control of the class below, so Tab, the arrow keys and
@@ -11,6 +10,7 @@
 // stands for: CB_* (a list), BM_*CHECK (on / off) and TBM_* (a slider).
 #pragma once
 
+#include "gameart.h"
 #include "theme.h"
 
 #include <objidl.h>
@@ -35,11 +35,11 @@ namespace dtr::ui
     enum class Kind { Tab, List, Check, Slider, Button, Foot, Play, Help, Note };
 
     constexpr wchar_t kClass[] = L"DTRRow";
-    // The colours of the game's menus, as the F1 menu's: ink, paper and blood.
-    constexpr COLORREF kBlack = RGB(6, 5, 5), kCoal = RGB(22, 18, 18), kSilver = RGB(158, 156, 154), kSilverDim = RGB(96, 94, 94),
-                       kBone = RGB(206, 204, 200), kOff = RGB(100, 98, 97), kWhite = RGB(255, 255, 255), kIce = RGB(236, 40, 32),
-                       kBlood = RGB(150, 8, 10), kRed = RGB(214, 24, 20), kTrack = RGB(66, 62, 61),
-                       kHelpInk = RGB(232, 148, 60);   // the help line's orange
+    // The colours of the game's menus, as the F1 menu's: ink, old paper and red.
+    constexpr COLORREF kBlack = RGB(0, 0, 0), kCoal = RGB(12, 11, 11), kSilver = RGB(172, 170, 148), kSilverDim = RGB(112, 110, 98),
+                       kBone = RGB(228, 226, 194), kOff = RGB(98, 96, 88), kWhite = RGB(255, 255, 246), kIce = RGB(240, 34, 52),
+                       kBlood = RGB(128, 12, 26), kRed = RGB(204, 22, 44), kTrack = RGB(84, 82, 74),
+                       kHelpInk = RGB(214, 212, 196);   // the help line
 
     inline float s_k = 0.5625f;   // pixels per unit of the 1920 x 1080 layout
     inline int K(float v) { return int(std::lround(v * s_k)); }
@@ -157,27 +157,39 @@ namespace dtr::ui
             g->SetInterpolationMode(Gdiplus::InterpolationModeHighQualityBicubic);
             g->DrawImage(bitmap, Gdiplus::RectF(x, y, w_, h_), 0, 0, float(bitmap->GetWidth()), float(bitmap->GetHeight()), Gdiplus::UnitPixel, &how);
         }
-        // Behind the chosen item: one stroke of a brush full of blood.
+        // Before the chosen item: the menus' arrow.
+        void Marker(float x, float y, float s, COLORREF c = kRed)
+        {
+            Gdiplus::SolidBrush brush(C(c));
+            const Gdiplus::PointF p[3] = { { x, y - s * 0.72f }, { x + s * 1.25f, y }, { x, y + s * 0.72f } };
+            g->FillPolygon(&brush, p, 3);
+        }
+        // A list's chosen line: one pull of the brush.
         void Lit(float x, float y, float w_, float h_, float a = 1) { Art(L"ART_STROKE", x, y, w_, h_, kBlood, a); }
-        // Beside the chosen section: a dab of it.
-        void Dab(float x, float y, float r) { Art(L"ART_STROKE", x - r * 1.5f, y - r * 0.62f, r * 3, r * 1.24f, kRed); }
-        // A slider: a stroke of dry ink, red as far as its value.
+        // A slider: a worn bar, light as far as its value.
         void Bar(float x, float y, float w_, float h_, float t, bool lit)
         {
             Art(L"ART_BAR", x, y - h_ / 2, w_, h_, kTrack);
             g->SetClip(Gdiplus::RectF(x - 1, y - h_, w_ * t + 1, h_ * 2));
-            Art(L"ART_BAR", x, y - h_ / 2, w_, h_, lit ? kRed : kBlood);
+            Art(L"ART_BAR", x, y - h_ / 2, w_, h_, lit ? kRed : kBone);
             g->ResetClip();
         }
-        // A button: a stroke of ink, of blood when chosen (or for the main one).
+        // A button: a pull of the brush in ink, red when chosen (or for the main one).
         void Plate(float x, float y, float w_, float h_, bool hot, bool enabled = true, bool main = false)
         {
-            Art(L"ART_STROKE", x, y, w_, h_, !enabled ? kTrack : main ? (hot ? kRed : kBlood) : hot ? kBlood : RGB(10, 9, 9), enabled ? 1.0f : 0.5f);
+            Art(L"ART_STROKE", x, y, w_, h_, !enabled ? kTrack : main ? (hot ? kIce : kRed) : hot ? kRed : RGB(34, 32, 31), enabled ? 1.0f : 0.5f);
+        }
+        // One of the game's letters, x, y: the pen on the line; z: its size to the one it was drawn at.
+        void Letter(const gameart::Glyph& f, float x, float y, float z, COLORREF c, float a)
+        {
+            Finish();
+            gameart::Stretch(gameart::Get().letters, float(f.x), float(f.y), float(f.x + f.w), float(f.y + f.h), x + float(f.left) * z, y + float(f.top) * z,
+                             x + float(f.left + f.w) * z, y + float(f.top + f.h) * z, w, h, [&](int px, int py, float pa) { Blend(px, py, c, pa * a); });
         }
     };
 
-    // ---- Lettering: heavy narrow Helvetica, as the game's menus have. Arial Bold, narrowed: on
-    // every Windows, and the same letters as Arial Narrow. ----
+    // ---- Lettering: the game's own worn letters; for help and notes, and without the disc, Arial
+    // Bold, narrowed: on every Windows, and the same letters as Arial Narrow. ----
     constexpr float kNarrow = 0.82f;
     inline Gdiplus::Font& Font(float px)
     {
@@ -204,21 +216,51 @@ namespace dtr::ui
         }
         return *f;
     }
-    struct Style { float size; };   // units
-    inline float Width(const std::wstring& text, const Style& s)
+    struct Style { float size; bool plain = false; };   // units; plain: small print, not the game's letters
+    // The game's letters, when they are there and have all of the text.
+    inline const gameart::Face* GameFace(const std::wstring& text, const Style& s)
     {
+        const gameart::Face* face = s.plain ? nullptr : gameart::Get().For(s.size * s_k * 1.06f);
+        for (wchar_t c : text)
+            if (face && (c < 32 || c > 255 || !face->glyph[size_t(c)].there))
+                return nullptr;
+        return face;
+    }
+    inline float Width(const std::wstring& given, const Style& s)
+    {
+        const std::wstring text = s.plain ? given : gameart::Plain(given);
+        if (const gameart::Face* face = GameFace(text, s))
+        {
+            float steps = 0;
+            for (wchar_t c : text)
+                steps += face->glyph[size_t(c)].step;
+            return steps * s.size * s_k * 1.06f / face->em;
+        }
         static Canvas c(1, 1);
         Gdiplus::RectF box;
         c.g->MeasureString(text.c_str(), INT(text.size()), &Font(s.size * s_k), Gdiplus::PointF(0, 0), &Format(), &box);
         return box.Width * kNarrow;
     }
     // y is the middle of the capitals; smaller if it is wider than `room` (0: no limit). Returns the width.
-    inline float Text(Canvas& c, Style s, float x, float y, float room, COLORREF col, const std::wstring& text, UINT align = TA_LEFT, float a = 1)
+    inline float Text(Canvas& c, Style s, float x, float y, float room, COLORREF col, const std::wstring& given, UINT align = TA_LEFT, float a = 1)
     {
+        const std::wstring text = s.plain ? given : gameart::Plain(given);
         float w = Width(text, s);
         while (room > 0 && w > room && s.size > 15)
             s.size -= 1, w = Width(text, s);
         x = align == TA_CENTER ? x - w / 2 : align == TA_RIGHT ? x - w : x;
+        if (const gameart::Face* face = GameFace(text, s))
+        {
+            const float z = s.size * s_k * 1.06f / face->em, foot = std::round(y + s.size * s_k * 0.38f);
+            for (wchar_t ch : text)
+            {
+                const gameart::Glyph& g = face->glyph[size_t(ch)];
+                if (ch != L' ')
+                    c.Letter(g, x, foot, z, col, a);
+                x += g.step * z;
+            }
+            return w;
+        }
         const float px = s.size * s_k, foot = std::round(y + px * 0.36f);   // on a whole pixel: crisp feet
         Gdiplus::Font& font = Font(px);
         Gdiplus::FontFamily family;
@@ -234,45 +276,30 @@ namespace dtr::ui
     }
 
     // ---- The page behind it all ----
-    constexpr float kPanelX = 806, kPanelY = 372, kPanelH = 540, kRowW = 1056, kRowH = 54;
+    constexpr float kPanelX = 806, kPanelY = 398, kPanelH = 506, kRowW = 1062, kRowH = 54;
     // Where a row's value starts and how wide it is; how long a slider is.
     constexpr float kValueX = 440, kValueW = 606, kSliderX = kValueX + 40, kSliderW = 440;
 
-    inline std::unique_ptr<Canvas> s_page, s_wall;   // without / with the open section
-    // The sections: a list that steps right as it goes down, along the strip.
-    constexpr float kListX = 344, kListW = 330, kListY = 262, kListPitch = 66, kLean = 0.27f;
+    inline std::unique_ptr<Canvas> s_page, s_wall;   // without / with what the open section adds
+    // The sections: a list down the ink at the left.
+    constexpr float kListX = 92, kListW = 560, kListY = 446, kListPitch = 58;
     // The help line: under the box (as the F1 menu).
-    constexpr float kHelpX = 790, kHelpY = 922, kHelpW = 1088, kHelpH = 40;
+    constexpr float kHelpX = 790, kHelpY = 916, kHelpW = 1088, kHelpH = 40;
 
     inline float ItemY(int i) { return kListY + (float(i) + 0.5f) * kListPitch; }
-    inline float ItemX(int i) { return kListX + (ItemY(i) - kListY) * kLean; }
+    inline float ItemX(int) { return kListX; }
 
-    inline std::wstring s_version;
     inline void PaintPage(const std::wstring& version)
     {
-        s_version = version;
         s_page = std::make_unique<Canvas>(K(1920), K(1080));
         s_wall = std::make_unique<Canvas>(K(1920), K(1080));
         Canvas& c = *s_page;
-        c.Rect(0, 0, float(c.w), float(c.h), RGB(46, 46, 46));
+        c.Rect(0, 0, float(c.w), float(c.h), RGB(12, 11, 11));
         c.Art(L"ART_PAGE", 0, 0, float(c.w), float(c.h));
-        c.Art(L"ART_BOX", 774 * s_k, 344 * s_k, 1124 * s_k, 590 * s_k);
+        c.Art(L"ART_BOX", 774 * s_k, 376 * s_k, 1122 * s_k, 556 * s_k);
+        Text(c, { 23 }, 1846 * s_k, 338 * s_k, 0, kBone, L"Recompiled for PC  " + version, TA_RIGHT);
         c.Finish();
-    }
-
-    // The page with its section open: its lettering on the strip and its name beside it.
-    inline void PaintSection(const std::wstring& name, const wchar_t* ink)
-    {
-        if (!s_page || !s_wall)
-            return;
-        Canvas& c = *s_wall;
-        c.Copy(*s_page, 0, 0);
-        const float k = s_k, tall = 720 * k, wide = tall * 300 / 560;
-        c.Art(ink, 226 * k - wide / 2, 150 * k, wide, tall);
-        Text(c, { 88 }, 318 * k + 3 * k, 106 * k + 3 * k, 0, kBlack, name, TA_LEFT, 0.7f);
-        Text(c, { 88 }, 318 * k, 106 * k, 0, kWhite, name);
-        Text(c, { 27 }, 336 * k, 178 * k, 0, kSilver, L"Recompiled for PC   " + s_version);
-        c.Finish();
+        s_wall->Copy(c, 0, 0);
     }
 
     // ---- Rows ----
@@ -329,7 +356,7 @@ namespace dtr::ui
         {
             // One line, or two smaller ones.
             const float room = w - 20 * k;
-            if (Style s{ 26 }; Width(text, s) <= room)
+            if (Style s{ 26, true }; Width(text, s) <= room)
                 Text(c, s, w / 2, mid, 0, kHelpInk, text, TA_CENTER);
             else
             {
@@ -343,45 +370,39 @@ namespace dtr::ui
         }
         if (d.kind == Kind::Note)
         {
-            Text(c, { 25 }, k, mid + k, w, kBlack, text, TA_LEFT, 0.8f);
-            Text(c, { 25 }, 0, mid, w, kBone, text);
+            Text(c, { 23, true }, k, mid + k, w, kBlack, text, TA_LEFT, 0.8f);
+            Text(c, { 23, true }, 0, mid, w, kSilver, text);
             return;
         }
         if (d.kind == Kind::Tab)
         {
-            // Grey, the chosen one red with a dab of blood before it, as the main menu's.
-            const float x = 62 * k;
+            // Off-white, the chosen one red with the arrow before it, as the main menu's.
+            const float x = 40 * k;
             if (d.on)
-                c.Dab(30 * k, mid, 20 * k);
-            Text(c, { 46 }, x + 2 * k, mid + 2 * k, w - x, kBlack, text, TA_LEFT, 0.7f);
-            Text(c, { 46 }, x, mid, w - x, d.on ? (lit ? kIce : kRed) : lit ? kWhite : kSilver, text);
+                c.Marker(8 * k, mid, 18 * k, lit ? kIce : kRed);
+            Text(c, { 45 }, x, mid, w - x, d.on ? (lit ? kIce : kRed) : lit ? kWhite : kBone, text);
             return;
         }
         if (d.kind == Kind::Foot || d.kind == Kind::Play)
         {
             const bool play = d.kind == Kind::Play;
             c.Plate(0, 0, w, h, lit, enabled, play);
-            Text(c, { play ? 60.0f : 30.0f }, w / 2, mid, w - 40 * k, !enabled ? kOff : lit || play ? kWhite : kBone, text, TA_CENTER);
+            Text(c, { play ? 58.0f : 30.0f }, w / 2, mid, w - 40 * k, !enabled ? kOff : lit || play ? kWhite : kBone, text, TA_CENTER);
             return;
         }
 
-        // An option: its name, the value after it; the chosen one is on a stroke of blood.
+        // An option: its name, the value after it; the chosen one is red, with the arrow.
         const float vx = kValueX * k, vw = kValueW * k;
         if (lit)
-            c.Lit(0, h * 0.02f, w, h * 0.96f);
+            c.Marker(4 * k, mid - k, 13 * k, kIce);
         const float y = mid - k;
         const Style name{ 31 }, plain{ 31 };
-        const COLORREF ink = !enabled ? kOff : lit ? kWhite : kBone;
-        Text(c, name, 34 * k, y, (kValueX - 40) * k, !enabled ? kOff : lit ? kWhite : kSilver, text);
+        const COLORREF ink = !enabled ? kOff : lit ? kIce : kBone;
+        Text(c, name, 34 * k, y, (kValueX - 40) * k, !enabled ? kOff : lit ? kIce : kBone, text);
         if (d.kind == Kind::Slider)
         {
             const float t = float(d.value - d.lo) / float(std::max(1, d.hi - d.lo));
             c.Bar(kSliderX * k, y, kSliderW * k, 26 * k, t, lit);
-            if (lit)   // red on red: the stroke's end in white
-            {
-                Gdiplus::SolidBrush brush(C(kWhite));
-                c.g->FillRectangle(&brush, (kSliderX + kSliderW * t) * k - u, y - 15 * k, u * 2, 30 * k);
-            }
             Text(c, plain, vx + vw - 14 * k, y, 0, ink, std::to_wstring(d.value) + d.suffix, TA_RIGHT);
             return;
         }
@@ -390,11 +411,11 @@ namespace dtr::ui
             const float bw = std::max(150.0f * k, Width(d.button, plain) + 70 * k), bh = std::min(46 * k, h * 0.92f);
             if (d.swatch >= 0)   // a colour: a stroke of it, on one of ink
             {
-                c.Art(L"ART_STROKE", vx + 34 * k, y - bh / 2 - 3 * k, 232 * k, bh + 6 * k, lit ? RGB(12, 4, 4) : RGB(10, 9, 9));
+                c.Art(L"ART_STROKE", vx + 34 * k, y - bh / 2 - 3 * k, 232 * k, bh + 6 * k, lit ? kRed : RGB(34, 32, 31));
                 c.Art(L"ART_STROKE", vx + 46 * k, y - bh / 2 + 5 * k, 208 * k, bh - 10 * k, enabled ? COLORREF(d.swatch) : kTrack);
                 return;
             }
-            c.Art(L"ART_STROKE", vx + 40 * k, y - bh / 2, bw, bh, enabled ? (lit ? RGB(12, 4, 4) : RGB(86, 82, 80)) : kTrack);
+            c.Art(L"ART_STROKE", vx + 40 * k, y - bh / 2, bw, bh, enabled ? (lit ? kRed : RGB(58, 55, 52)) : kTrack);
             Text(c, plain, vx + 40 * k + bw / 2, y, 0, !enabled ? kOff : kWhite, d.button, TA_CENTER);
             return;
         }
@@ -404,9 +425,9 @@ namespace dtr::ui
         if (lit)   // the arrows; On and Off have one, on the side the value can move to
         {
             if (!check || d.value)
-                c.Chevron(vx + 16 * k, y, 13 * k, -1, kWhite);
+                c.Chevron(vx + 16 * k, y, 13 * k, -1, kIce);
             if (!check || !d.value)
-                c.Chevron(check ? vt + wide + 24 * k : vx + vw - 34 * k, y, 13 * k, 1, kWhite);
+                c.Chevron(check ? vt + wide + 24 * k : vx + vw - 34 * k, y, 13 * k, 1, kIce);
         }
     }
 

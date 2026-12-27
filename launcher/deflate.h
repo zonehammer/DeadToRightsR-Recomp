@@ -1,4 +1,4 @@
-// A small zlib of our own for the editor (customise.h): reads a stream, and writes one. Plain
+// A small zlib of our own (gameart.h): reads a stream, and writes one. Plain
 // C++17. Written for our Blades of Time recomp, where a stream had to have the size asked for.
 #pragma once
 
