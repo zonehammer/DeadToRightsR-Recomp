@@ -279,7 +279,7 @@ namespace
     std::unique_ptr<xe::gpu::GraphicsSystem> s_graphics;
     uint32_t s_resolutionScale = 1;   // rendering resolution = 1280x720 x this
 
-#if GAME_AFRO
+#if GAME_AFRO || GAME_DTR
     // The picture's shape if one is chosen (21:9 as such screens have it: 2560x1080), else 0.
     float ChosenAspect()
     {
@@ -291,7 +291,7 @@ namespace
     // Width / height of the main monitor (16:9 if unknown).
     float ScreenAspect()
     {
-#if GAME_AFRO
+#if GAME_AFRO || GAME_DTR
         if (const float chosen = ChosenAspect(); chosen != 0)
             return chosen;
 #endif
@@ -1991,7 +1991,7 @@ namespace
                 if (dtr::options::ResolutionScale() != dtr::options::RunningResolutionScale())
                     Note("Restart the game to change the resolution.");
             }
-#if GAME_AFRO
+#if GAME_AFRO || GAME_DTR
             {
                 static const char* const kNames[] = { "16:9 (original)", "Automatic", "21:9", "32:9" };
                 int pick = dtr::options::Ultrawide();
@@ -3826,6 +3826,10 @@ namespace dtr::renderer
             if (s_last.exchange(gameplay) != int(gameplay) && s_changes.fetch_add(1) < 60)
                 dtr::renderer_host::Log(gameplay ? "Widescreen: gameplay view on" : "Widescreen: gameplay view off");
         }
+#elif GAME_DTR
+        // Wherever the game's own camera runs (dtr_camera.cpp); menus, films and loading stay 16:9.
+        const bool gameplay = dtr::os::MonotonicNs() - s_gameplayViewNs.load(std::memory_order_relaxed) < 300000000ull &&
+                              (!s_scene.load(std::memory_order_relaxed) || dtr::options::UltrawideScenes());
 #elif GAME_AFRO
         const bool gameplay = !s_menus.load(std::memory_order_relaxed) && !s_loading.load(std::memory_order_relaxed) &&
                               (!s_scene.load(std::memory_order_relaxed) || dtr::options::UltrawideScenes());
@@ -3843,7 +3847,7 @@ namespace dtr::renderer
                 if (float(w) / float(h) > 4.0f)
                     w = h * 4;   // wider than 36:9 isn't worth it
             }
-#if GAME_AFRO
+#if GAME_AFRO || GAME_DTR
             if (const float chosen = ChosenAspect(); chosen != 0)
                 w = uint32_t(1080 * chosen + 0.5f), h = 1080;   // with bars where the screen has another shape
 #endif
@@ -3851,7 +3855,7 @@ namespace dtr::renderer
 #endif
         xe::gpu::dtr_display_aspect_x.store(w, std::memory_order_relaxed);
         xe::gpu::dtr_display_aspect_y.store(h, std::memory_order_relaxed);
-#if GAME_AFRO
+#if GAME_AFRO || GAME_DTR
         s_pictureWide.store(float(w) / float(h) / k169, std::memory_order_relaxed);
         xe::gpu::dtr_picture_wide.store(float(w) / float(h) / k169, std::memory_order_relaxed);
 #endif

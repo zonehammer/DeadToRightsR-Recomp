@@ -31,6 +31,7 @@ namespace
 {
     using Clock = std::chrono::steady_clock;
     constexpr uint32_t kConductor = 0x8300EBEC, kCamera = 444, kFov = 884;
+    constexpr uint32_t kPlayCamera = 0x8237FBF8;
     constexpr uint32_t kFromHuman = 0x82253EC8, kFromDog = 0x822E2A20, kFromConductor = 0x8237C4B0;
     constexpr double kDeg = 3.14159265358979 / 180;
     Clock::time_point s_moved{};
@@ -94,17 +95,22 @@ PPC_FUNC(sub_82580AB8)
 }
 
 // r3 = camera, f1 = degrees across, f2 = degrees up and down (below 0: from f1, for 16:9), r6 = 0: leave it.
+// Every view of the game is set here. Ultrawide: the 16:9 picture is shown stretched to the wider
+// shape, so each view sees that much more to the sides; what is worth drawing is worked out from
+// the same numbers.
 extern "C" void __imp__sub_8289AF80(PPCContext& ctx, uint8_t* base);
 PPC_FUNC(sub_8289AF80)
 {
     const uint32_t from = uint32_t(ctx.lr);
     const uint32_t conductor = PPC_LOAD_U32(kConductor);
     const uint32_t camera = from == kFromConductor && conductor ? PPC_LOAD_U32(conductor + kCamera) : 0;
+    // The cameras of play share their first function; the others are for story scenes.
+    const bool play = camera && PPC_LOAD_U32(PPC_LOAD_U32(camera)) == kPlayCamera;
+    const double asked = ctx.f1.f64;
     if (Log())
     {
         static uint32_t s_from[32]{}, s_table = 0;
-        static float s_fov = 0;
-        const float fov = float(ctx.f1.f64);
+        static double s_fov = 0;
         const uint32_t table = camera ? PPC_LOAD_U32(camera) : 0;
         if (from != kFromConductor)
         {
@@ -115,16 +121,37 @@ PPC_FUNC(sub_8289AF80)
                 if (!f)
                 {
                     f = from;
-                    dtr::Log("Camera: %08X set from %08X to %.2f x %.2f (r6 %u)", ctx.r3.u32, from, ctx.f1.f64, ctx.f2.f64, ctx.r6.u32);
+                    dtr::Log("Camera: %08X set from %08X to %.2f x %.2f (r6 %u)", ctx.r3.u32, from, asked, ctx.f2.f64, ctx.r6.u32);
                     break;
                 }
             }
         }
-        else if (table != s_table || std::fabs(fov - s_fov) > 2)
+        else if (table != s_table || std::fabs(asked - s_fov) > 2)
         {
-            s_table = table, s_fov = fov;
-            dtr::Log("Camera: play camera %08X (functions at %08X) %.2f x %.2f", camera, table, ctx.f1.f64, ctx.f2.f64);
+            s_table = table, s_fov = asked;
+            dtr::Log("Camera: %s camera %08X (functions at %08X) %.2f x %.2f", play ? "play" : "scene", camera, table, asked, ctx.f2.f64);
         }
+    }
+    if (from == kFromConductor)
+    {
+        dtr::renderer::NoteStoryScene(!play);
+        dtr::renderer::NoteGameplayView();
+        if (play && asked > 5 && asked < 170)
+        {
+            constexpr double kOwn = dtr::options::kGameCameraFov;
+            const int fov = dtr::options::CameraFov(), aim = dtr::options::AimView();
+            double k = fov == dtr::options::kGameCameraFov ? 1 : std::tan(fov * kDeg / 2) / std::tan(kOwn * kDeg / 2);
+            // While aiming the game goes down to 40 degrees.
+            k *= 1 + (aim / 100.0 - 1) * std::clamp((kOwn - asked) / (kOwn - 40), 0.0, 1.0);
+            if (k != 1)
+                ctx.f1.f64 = float(std::min(Widened(asked, k), 150.0));
+        }
+    }
+    const double wide = dtr::renderer::PictureWide();
+    if (wide > 1.01 && ctx.r6.u32 && ctx.f1.f64 > 1 && ctx.f1.f64 < 170 && ctx.f2.f64 < 0)
+    {
+        ctx.f2.f64 = float(Widened(ctx.f1.f64, 9.0 / 16));
+        ctx.f1.f64 = float(Widened(ctx.f1.f64, wide));
     }
     __imp__sub_8289AF80(ctx, base);
 }

@@ -38,9 +38,9 @@ namespace dtr::options
         std::atomic<int> s_fpsOverride{ 0 };   // video mode: temporary 30 FPS (not saved)
         std::atomic<int> s_cutsceneFps{ 1 };   // in-game cutscenes at 30 FPS
         std::atomic<bool> s_inCutscene{ false };
-        std::atomic<int> s_videoMode{ GAME_AFRO ? 0 : 1 };
+        std::atomic<int> s_videoMode{ GAME_AFRO || GAME_DTR ? 0 : 1 };
         int s_scale = 1, s_scaleRunning = 1;
-        std::atomic<int> s_aa{ 0 }, s_filter{ 0 }, s_fullscreen{ 0 }, s_showFps{ 0 }, s_sharpness{ 50 }, s_filmGrain{ 100 }, s_fov{ 90 }, s_widescreen{ GAME_AFRO ? 1 : 0 }, s_wideScenes{ 1 }, s_widescreenHud{ 1 }, s_hideBorders{ 0 }, s_vsync{ 0 }, s_buttonPrompts{ 0 }, s_mouseAim{ 1 }, s_mouseSens{ 50 }, s_mouseInvert{ 0 }, s_mouseDirect{ 1 }, s_mouseNative{ 1 }, s_skipIntro{ 1 }, s_musicMode{ 0 }, s_musicVolume{ 80 }, s_musicShuffle{ 1 }, s_outfit{ 0 }, s_hair{ 0 }, s_skin{ 0 }, s_brightness{ 0 }, s_contrast{ 100 }, s_gamma{ 100 }, s_saturation{ 100 }, s_aniso{ 1 }, s_hdMap{ 1 }, s_voices{ 0 }, s_godMode2{ 0 }, s_infiniteSp2{ 0 }, s_boost{ 0 }, s_boost2{ 0 }, s_splitScreen{ 0 }, s_deadzoneLeft{ 0 }, s_deadzoneRight{ 0 }, s_autoBackup{ 1 }, s_shaderCache{ 1 }, s_asyncShaders{ 1 }, s_shaderPreload{ 0 }, s_adaptiveWatch{ 1 }, s_refreshGpuMemory{ 0 }, s_gpuWait{ 1 }, s_rov{ 0 }, s_vibration{ 1 }, s_achievementPopups{ 1 }, s_godMode{ 0 }, s_infiniteAmmo{ 0 }, s_infiniteEnergy{ 0 }, s_infiniteGauge{ 0 }, s_oneHitKills{ 0 }, s_customLook{ 1 }, s_infiniteGold{ 0 }, s_infiniteTequila{ 0 }, s_fastBombs{ 0 }, s_bloom{ GAME_AFRO ? 100 : 50 }, s_dofStrength{ 100 }, s_shakeStrength{ 100 }, s_cameraFov{ kGameCameraFov }, s_aimView{ 100 }, s_crosshair{ 100 }, s_effects30{ 1 }, s_motionBlur{ 1 }, s_depthOfField{ 1 }, s_cameraShake{ 1 }, s_language{ 0 }, s_screenFilter{ 0 }, s_screenFilterStrength{ 100 };
+        std::atomic<int> s_aa{ 0 }, s_filter{ 0 }, s_fullscreen{ 0 }, s_showFps{ 0 }, s_sharpness{ 50 }, s_filmGrain{ 100 }, s_fov{ 90 }, s_widescreen{ GAME_AFRO || GAME_DTR ? 1 : 0 }, s_wideScenes{ 1 }, s_widescreenHud{ 1 }, s_hideBorders{ 0 }, s_vsync{ 0 }, s_buttonPrompts{ 0 }, s_mouseAim{ 1 }, s_mouseSens{ 50 }, s_mouseInvert{ 0 }, s_mouseDirect{ 1 }, s_mouseNative{ 1 }, s_skipIntro{ 1 }, s_musicMode{ 0 }, s_musicVolume{ 80 }, s_musicShuffle{ 1 }, s_outfit{ 0 }, s_hair{ 0 }, s_skin{ 0 }, s_brightness{ 0 }, s_contrast{ 100 }, s_gamma{ 100 }, s_saturation{ 100 }, s_aniso{ 1 }, s_hdMap{ 1 }, s_voices{ 0 }, s_godMode2{ 0 }, s_infiniteSp2{ 0 }, s_boost{ 0 }, s_boost2{ 0 }, s_splitScreen{ 0 }, s_deadzoneLeft{ 0 }, s_deadzoneRight{ 0 }, s_autoBackup{ 1 }, s_shaderCache{ 1 }, s_asyncShaders{ 1 }, s_shaderPreload{ 0 }, s_adaptiveWatch{ 1 }, s_refreshGpuMemory{ 0 }, s_gpuWait{ 1 }, s_rov{ 0 }, s_vibration{ 1 }, s_achievementPopups{ 1 }, s_godMode{ 0 }, s_infiniteAmmo{ 0 }, s_infiniteEnergy{ 0 }, s_infiniteGauge{ 0 }, s_oneHitKills{ 0 }, s_customLook{ 1 }, s_infiniteGold{ 0 }, s_infiniteTequila{ 0 }, s_fastBombs{ 0 }, s_bloom{ GAME_AFRO ? 100 : 50 }, s_dofStrength{ 100 }, s_shakeStrength{ 100 }, s_cameraFov{ kGameCameraFov }, s_aimView{ 100 }, s_crosshair{ 100 }, s_effects30{ 1 }, s_motionBlur{ 1 }, s_depthOfField{ 1 }, s_cameraShake{ 1 }, s_language{ 0 }, s_screenFilter{ 0 }, s_screenFilterStrength{ 100 };
         // dtr.ini lives next to the exe, where the launcher edits it - not in
         // whatever folder the game was started from (two copies drifted apart:
         // launcher settings "not saving"). An older copy in the current folder
@@ -279,6 +279,10 @@ namespace dtr::options
         std::fprintf(f, "# cheats (work at once): god_mode = no damage (turn it off for the first boss: the story needs you to lose), one_hit_kills, infinite_focus\n");
         std::fprintf(f, "one_hit_kills = %d\ninfinite_focus = %d\n", s_oneHitKills.load(), s_infiniteGauge.load());
 #endif
+#if GAME_DTR
+        std::fprintf(f, "# cheats (work at once): god_mode = hits do no damage, one_hit_kills, infinite_ammo = never reload or run out, infinite_focus\n");
+        std::fprintf(f, "one_hit_kills = %d\ninfinite_ammo = %d\ninfinite_focus = %d\n", s_oneHitKills.load(), s_infiniteAmmo.load(), s_infiniteGauge.load());
+#endif
         std::fprintf(f, "god_mode = %d\n", s_godMode.load());
 #if !GAME_AFRO && !GAME_DTR
         std::fprintf(f, "infinite_ammo = %d\n", s_infiniteAmmo.load());
@@ -286,9 +290,11 @@ namespace dtr::options
 #if GAME_FR || GAME_JWSH || GAME_LP2 || GAME_DWG3 || GAME_QT || GAME_VBFA || GAME_AFRO || GAME_DTR   // the launcher's key
         std::fprintf(f, "# field_of_view: horizontal field of view in degrees at 16:9, %d-%d (%d = the game's own)\n", kMinCameraFov, kMaxCameraFov, kGameCameraFov);
         std::fprintf(f, "field_of_view = %d\n", s_cameraFov.load());
-#if GAME_QT
+#if GAME_QT || GAME_DTR
         std::fprintf(f, "# aim_view: how much you see while holding aim, %d-%d %% (100 = the game's own zoom, higher zooms in less)\n", kMinAimView, kMaxAimView);
         std::fprintf(f, "aim_view = %d\n", s_aimView.load());
+#endif
+#if GAME_QT
         std::fprintf(f, "# crosshair_size: %d-%d %% (100 = the game's own)\n", kMinCrosshair, kMaxCrosshair);
         std::fprintf(f, "crosshair_size = %d\n", s_crosshair.load());
 #endif
@@ -323,7 +329,7 @@ namespace dtr::options
         std::fprintf(f, "fov = %d\n", s_fov.load());
 #endif
 #if GAME_WET || GAME_DS || GAME_FR || GAME_AFRO || GAME_DTR
-#if GAME_AFRO
+#if GAME_AFRO || GAME_DTR
         std::fprintf(f, "# ultrawide: the picture's shape - 0 = 16:9, 1 = as wide as the screen or window, 2 = 21:9, 3 = 32:9\n");
         std::fprintf(f, "ultrawide = %d\n", s_widescreen.load());
         std::fprintf(f, "# ultrawide_scenes: 1 = story scenes too, 0 = those stay 16:9 (some sets end just outside the original picture)\n");
@@ -648,7 +654,7 @@ namespace dtr::options
                 else if (!std::strcmp(key, "fov")) s_fov = Clamp(value, 60, 130);
                 else if (!GAME_AFRO && !GAME_DTR && !std::strcmp(key, "widescreen")) s_widescreen = value != 0;
                 else if (!std::strcmp(key, "ultrawide_scenes")) s_wideScenes = value != 0;
-                else if (GAME_AFRO && !std::strcmp(key, "ultrawide")) s_widescreen = std::clamp(int(value), 0, 3);
+                else if ((GAME_AFRO || GAME_DTR) && !std::strcmp(key, "ultrawide")) s_widescreen = std::clamp(int(value), 0, 3);
                 else if (!std::strcmp(key, "widescreen_hud")) s_widescreenHud = value != 0;
                 else if (!std::strcmp(key, "hide_borders")) s_hideBorders = value != 0;
                 else if (!std::strcmp(key, "vsync")) s_vsync = value != 0;
@@ -675,7 +681,7 @@ namespace dtr::options
 #else
                 else if (!std::strcmp(key, "camera_fov")) s_cameraFov = Clamp(value, kMinCameraFov, kMaxCameraFov);
 #endif
-#if GAME_QT
+#if GAME_QT || GAME_DTR
                 else if (!std::strcmp(key, "aim_view")) s_aimView = Clamp(value, kMinAimView, kMaxAimView);
                 else if (!std::strcmp(key, "crosshair_size")) s_crosshair = Clamp(value, kMinCrosshair, kMaxCrosshair);
 #endif
