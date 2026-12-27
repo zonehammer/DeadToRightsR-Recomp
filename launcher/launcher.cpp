@@ -996,7 +996,10 @@ namespace
         GetTempPathW(MAX_PATH, tmp);
         fs::path copy = fs::path(tmp) / L"DTRSetup-update.exe";
         fs::copy_file(setup, copy, fs::copy_options::overwrite_existing, ec);
-        std::wstring cmd = L"\"" + copy.wstring() + L"\" --update \"" + repo.parent_path().wstring() + L"\" --repo \"" + repo.filename().wstring() + L"\"" + arguments;
+        std::wstring root = repo.parent_path().wstring();
+        if (root.ends_with(L'\\'))   // "H:\" would swallow the closing quote
+            root += L'\\';
+        std::wstring cmd = L"\"" + copy.wstring() + L"\" --update \"" + root + L"\" --repo \"" + repo.filename().wstring() + L"\"" + arguments;
         STARTUPINFOW si{ sizeof(si) };
         PROCESS_INFORMATION pi{};
         if (ec || !CreateProcessW(nullptr, cmd.data(), nullptr, nullptr, FALSE, 0, nullptr, tmp, &si, &pi))
