@@ -62,6 +62,15 @@ PPC_FUNC(sub_82580AB8)
 {
     const uint32_t who = ctx.r3.u32, turn = ctx.r4.u32, from = uint32_t(ctx.lr);
     __imp__sub_82580AB8(ctx, base);   // may pull the stick's turn towards a target; never the mouse's
+    if (Log() && who == dtr::player::Current())
+    {
+        static Clock::time_point s_last{};
+        if (Clock::now() - s_last > std::chrono::milliseconds(500))
+        {
+            s_last = Clock::now();
+            dtr::Log("Look: turn %.2f tilt %.2f", LoadF(base, who + 1044) / kDeg, LoadF(base, who + 1040) / kDeg);
+        }
+    }
     double dx = 0, dy = 0;
     if (who != dtr::player::Current() || (from != kFromHuman && from != kFromDog))
         return;
@@ -75,7 +84,7 @@ PPC_FUNC(sub_82580AB8)
             if (const float fov = LoadF(base, conductor + kFov); fov > 5 && fov < dtr::options::kGameCameraFov)
                 zoom = std::tan(fov * kDeg / 2) / std::tan(dtr::options::kGameCameraFov * kDeg / 2);
         const double k = dtr::options::MouseSensitivity() / 100.0 * 0.035 * kDeg * zoom;
-        const float right = float(-dx * k), down = float(dy * k * (dtr::options::MouseInvertY() ? -1 : 1));
+        const float right = float(dx * k), down = float(dy * k * (dtr::options::MouseInvertY() ? -1 : 1));
         // Both keep this frame's numbers beside each other on their stack.
         const uint32_t turnTo = from == kFromHuman ? turn + 48 : turn, tiltTo = from == kFromHuman ? turn + 44 : turn + 16;
         StoreF(base, turnTo, LoadF(base, turnTo) + right);

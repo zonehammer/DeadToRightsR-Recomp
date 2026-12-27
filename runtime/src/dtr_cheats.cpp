@@ -140,7 +140,19 @@ PPC_FUNC(sub_825E0A28)
                 }
             }
     }
+    auto left = [&]() -> double {
+        const uint32_t health = PPC_LOAD_U32(who + kHealth);
+        if (!health)
+            return -1;
+        PPCContext c = ctx;
+        c.r3.u64 = health;
+        sub_8231CAB0(c, base);
+        return c.f1.f64;
+    };
+    const double before = s_log ? left() : 0;
     __imp__sub_825E0A28(ctx, base);
+    if (s_log)
+        dtr::Log("Hit: %08X had %.2f, has %.2f", who, before, left());
 }
 
 // sub_825E4A30: +52 which chapter to start (0 the prologue), -1 for a level by its name at +53.
