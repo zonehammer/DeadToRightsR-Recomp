@@ -141,16 +141,16 @@ namespace dtr::gameart
                             sum += s.rgba[(size_t(y * part + j) * kSide + size_t(x * part + i)) * 4 + 3];
                     s.rgba[(size_t(up + y) * kSide + size_t(left + x)) * 4 + 3] = uint8_t(sum / (part * part));
                 }
-            Face small;
-            small.em = kEm / float(part);
+            Face less;
+            less.em = kEm / float(part);
             for (size_t c = 32; c < 256; c++)
                 if (const Glyph& g = face.glyph[c]; g.there)
                 {
                     // Whole pixels, with what is left over put beside the pen by the nearest one.
                     const int x0 = g.x / part, x1 = std::min(wide, (g.x + g.w + part - 1) / part), y0 = g.y / part, y1 = std::min(high, (g.y + g.h + part - 1) / part);
-                    small.glyph[c] = { left + x0, up + y0, x1 - x0, y1 - y0, 0, int(std::lround((float(y0 * part - g.y) + float(g.top)) / float(part))), g.step / float(part), true };
+                    less.glyph[c] = { left + x0, up + y0, x1 - x0, y1 - y0, 0, int(std::lround((float(y0 * part - g.y) + float(g.top)) / float(part))), g.step / float(part), true };
                 }
-            art.faces.push_back(small);
+            art.faces.push_back(less);
         }
         art.faces.push_back(face);
         return true;
