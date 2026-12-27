@@ -42,3 +42,6 @@ __pycache__/
 /03ds6s8.zip
 /0qsmq3m/
 /0qsmq3m.zip
+# Title updates and other packages of the game
+*.zip
+*.xexp

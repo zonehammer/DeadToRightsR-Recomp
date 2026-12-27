@@ -5,6 +5,7 @@ Dead to Rights: Retribution, disc for USA and Europe (En, Fr, Es, It), title ID 
 
 | Functions hooked | File | Why |
 |---|---|---|
+| sub_8263DE00 | dtr_dlc.cpp | reading the DLC's list: takes one extra word out of a version 4 list (in memory only) |
 | sub_828A4828 | dtr_fps.cpp | the game's step: even steps near the wanted rate |
 | sub_8252E4C8 | dtr_movies.cpp | "are there startup logos?" (ffIsIntroSplashAvailable) |
 | sub_82580AB8, sub_8289AF80 | dtr_camera.cpp | mouse 1:1; field of view, aiming view, ultrawide cameras |
@@ -36,3 +37,17 @@ Test switches: `DTR_AUTOPRESS` with `DTR_AUTOPRESS_DELAY`, `DTR_CHAPTER=n` (0 to
 Not checked: whole chapters, bosses, fights above 60 FPS, camera shake at 0, sound by ear, long sessions, a real
 ultrawide monitor, handhelds, Linux, clang-cl. One start in over two hundred hung once, without a cause found. On the main menu the
 game's "Save Folder" prompt does nothing: saves always go to `game/hdd`.
+
+## The GAC Pack
+
+- Its list (`DTRRDLCGACPACK01_data.bin`) is version 4, with one word more in its head than the disc's program expects,
+  which read "0 entries". `dtr_dlc.cpp` closes the gap. `DTR_NO_DLC_FIX=1` turns that off.
+- The two Case files go back to the title screen. The disc's program looks for `w_dlc_chap01_fetm.xen` and
+  `w_dlc_riot01_fetm.xen` in `d:\Packages`. Giving it the installed files was tried: loading stops in sub_82912048,
+  because they hold classes the program doesn't have (chapter 5FB93691, D4326D90, EB76335D; Riot Control 71AEC420,
+  247AEE0E, 2CCEBFD4, C7361B4C, B97BE7C0, DDB056FE, D4326D90) and newer versions of 54CC3BA6 and 867BD7AC. The online
+  leaderboards' file stops it in the same place. They were probably added by a title update, which nobody here has
+  yet. Using one means recompiling the updated program and moving every hook's address.
+- "Videos at 30 FPS" counts only films that fill the screen (`VideoFillsScreen` in `fs.cpp`): the menu's backdrop and
+  the screens in the levels are films too, and stay open.
+- 360 FPS runs at about 470 in the menu (a 240 Hz monitor); the game's speed goes by the clock. The other rates hold.

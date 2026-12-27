@@ -72,6 +72,10 @@ from start to finish yet, so please [report](https://github.com/zonehammer/DeadT
 Not tested yet: whole chapters and the bosses, fights at more than 60 FPS, very long sessions, a real ultrawide
 monitor, handheld PCs and Linux.
 
+**The GAC Pack (DLC)** can be added in the launcher (General, DLC, Add). GAC Armor Jack, Noir Mode, Stealth Shadow and
+Action Mode are in the main menu under Downloadable Content, Evidence locker. The two Case files, Assault on the 87th
+Precinct and Riot Control, don't start: they need parts of the game that aren't on the disc.
+
 Only the European / US disc with English, French, Spanish and Italian is supported (title ID 4E4D07F5).
 
 ## Installing (Windows 10/11, 64-bit)
