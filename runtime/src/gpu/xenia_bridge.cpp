@@ -2374,7 +2374,7 @@ namespace
 #endif
 #if !GAME_JWSH && !GAME_DWG3
             bool videoMode = dtr::options::VideoMode();
-            if (RowCheck("Videos at 30 FPS", &videoMode, "Avoids flicker in the game's videos."))
+            if (RowCheck("Videos at 30 FPS", &videoMode, "Only while a full-screen video plays. Avoids flicker."))
                 dtr::options::SetVideoMode(videoMode);
 #endif
 #if GAME_WET

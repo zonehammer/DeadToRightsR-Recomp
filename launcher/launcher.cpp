@@ -1481,7 +1481,7 @@ namespace
             fpsIndex = int(s_fpsValues.size()) - 1;
         }
         SendMessageW(fpsCombo, CB_SETCURSEL, WPARAM(fpsIndex), 0);
-        Check(kVideoMode, L"Videos at 30 FPS", ini.Get("video_mode", 0) != 0, L"Avoids flicker in the game's videos.");
+        Check(kVideoMode, L"Videos at 30 FPS", ini.Get("video_mode", 0) != 0, L"Only while a full-screen video plays. Avoids flicker.");
         Check(kShaderCache, L"Shader cache", ini.Get("shader_cache", 1) != 0, L"Keeps shaders between runs: less stutter after the first time.");
         Check(kAsyncShaders, L"Don't wait for shaders", ini.Get("async_shaders", 1) != 0,
               L"Less stutter the first time something is drawn; an object may appear a moment late instead.");

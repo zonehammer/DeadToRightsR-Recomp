@@ -232,6 +232,19 @@ namespace
         SetIntroMoviePlaying(n > 0);
     }
 
+    // Dead to Rights: Retribution keeps a movie open behind its menus and one for the screens
+    // in each level, all through play: only the films that fill the screen count there.
+    bool VideoFillsScreen([[maybe_unused]] std::string name)
+    {
+#if GAME_DTR
+        for (auto& c : name)
+            c = char(std::tolower((unsigned char)c));
+        return name.starts_with("dtr_vid_") || name.starts_with("dtr_behind_") || name.starts_with("dlc_dtr_");
+#else
+        return true;
+#endif
+    }
+
     void VideoFileOpened(const std::string& name)
     {
         if (!options::VideoMode())
@@ -546,7 +559,7 @@ namespace
                 f->movie = true;
                 s_openMovies++;
             }
-            if (ext == ".bik" && options::VideoMode())
+            if (ext == ".bik" && options::VideoMode() && VideoFillsScreen(r.host.filename().string()))
             {
                 f->video = true;
                 VideoFileOpened(r.host.filename().string());
