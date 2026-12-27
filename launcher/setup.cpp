@@ -619,7 +619,8 @@ namespace
             std::wstring tag = s_headless ? std::wstring() : LatestReleaseTag();
             if (tag.empty())
                 tag = L"v" + Widen(version.substr(0, version.find(' ')));
-            if (!fs::exists(repo / L".git", ec))
+            const bool fresh = !fs::exists(repo / L".git", ec);   // a new clone is on main: that isn't somebody's branch
+            if (fresh)
             {
                 Status(L"Downloading the source code");
                 if (fs::exists(repo, ec) && !fs::is_empty(repo, ec))
@@ -631,7 +632,7 @@ namespace
                 Status(L"Updating the source code");
             Run(L"git -C " + Quote(repo) + L" fetch --tags --force origin", root);
             std::string branch, changes;
-            bool onBranch = GitOutput(repo, L"symbolic-ref -q --short HEAD", branch) && !branch.empty();
+            bool onBranch = !fresh && GitOutput(repo, L"symbolic-ref -q --short HEAD", branch) && !branch.empty();
             GitOutput(repo, L"status --porcelain --untracked-files=no --ignore-submodules=all", changes);
             if (!changes.empty())
                 Log(L"The source folder has changes of its own: building it as it is (no update).");
