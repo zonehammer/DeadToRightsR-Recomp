@@ -68,10 +68,14 @@ namespace dtr::options
     void SetInfiniteGauge(bool v);
     // Stranglehold's cheats (ini_override.cpp; next start).
     int Bloom();
-    // Dead to Rights Retribution: how strong the game's own effects are, 0 to 100 (100 = as designed; dtr_cheats.cpp).
+    // Dead to Rights Retribution: how strong the game's own effects are, 0 to 100 (100 = as designed; dtr_effects.cpp).
     int DofStrength();
     int ShakeStrength();
-    void SetDTREffects(int bloom, int dof, int shake);
+    int MotionStrength();
+    int ColourStrength();
+    int ShadeStrength();   // the darkening in corners and creases
+    struct Effects { int glow, motion, distance, shade, colour, shake; };
+    void SetEffects(const Effects& e);
     bool OneHitKills();
     void SetOneHitKills(bool v);
     // Dead to Rights Retribution: the look made in the launcher (dtr_custom.cpp), on.

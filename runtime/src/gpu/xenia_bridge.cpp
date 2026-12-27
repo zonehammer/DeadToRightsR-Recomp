@@ -2181,27 +2181,25 @@ namespace
                     dtr::options::SetScreenFilter(nsf, nsfs);
                     ApplyPostProcessing();
                 }
-#if GAME_AFRO
+#if GAME_DTR
                 {
-                    if (dtr::custom::Any())
-                    {
-                        bool look = dtr::options::CustomLook();
-                        if (RowCheck("Use my look", &look, "DTR and his sword as you made them in the launcher (Customise). Off: as the game has them."))
-                        {
-                            dtr::options::SetCustomLook(look);
-                            dtr::renderer::RecheckTextures();
-                        }
-                    }
-                    const int bloom = dtr::options::Bloom(), dof = dtr::options::DofStrength(), shake = dtr::options::ShakeStrength();
-                    int nBloom = bloom, nDof = dof, nShake = shake;
-                    Row("Bloom", "The glow round bright things. 100% is the game's own.");
-                    Slider("##bloom", &nBloom, 0, 100, "%d%%");
-                    Row("Depth of field", "How blurred things out of focus are. 100% is the game's own.");
-                    Slider("##dof", &nDof, 0, 100, "%d%%");
-                    Row("Camera shake", "How much hits shake the camera. 100% is the game's own.");
-                    Slider("##shake", &nShake, 0, 100, "%d%%");
-                    if (nBloom != bloom || nDof != dof || nShake != shake)
-                        dtr::options::SetDTREffects(nBloom, nDof, nShake);
+                    using namespace dtr::options;
+                    const Effects was{ Bloom(), MotionStrength(), DofStrength(), ShadeStrength(), ColourStrength(), ShakeStrength() };
+                    Effects e = was;
+                    Row("Glow", "The glow round bright things. 100% is the game's own.");
+                    Slider("##glow", &e.glow, 0, 100, "%d%%");
+                    Row("Motion blur", "How much a moving camera blurs the picture. 100% is the game's own.");
+                    Slider("##motion", &e.motion, 0, 100, "%d%%");
+                    Row("Distance blur", "How blurred things far away are. 100% is the game's own.");
+                    Slider("##distance", &e.distance, 0, 100, "%d%%");
+                    Row("Corner shading", "The soft darkening in corners and creases. 100% is the game's own.");
+                    Slider("##shade", &e.shade, 0, 100, "%d%%");
+                    Row("Colour effects", "The colours of Shadow's eyes, focus mode and story moments. 100% is the game's own.");
+                    Slider("##coloureffects", &e.colour, 0, 100, "%d%%");
+                    Row("Camera shake", "How much hits and explosions shake the camera. 100% is the game's own.");
+                    Slider("##shake", &e.shake, 0, 100, "%d%%");
+                    if (std::memcmp(&was, &e, sizeof(e)))
+                        SetEffects(e);
                 }
 #endif
                 if (nb != 0 || nc != 100 || ng != 100 || ns != 100)
