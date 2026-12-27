@@ -70,6 +70,9 @@ PPC_FUNC(sub_82580AB8)
             s_last = Clock::now();
             dtr::Log("Look: turn %.2f tilt %.2f", LoadF(base, who + 1044) / kDeg, LoadF(base, who + 1040) / kDeg);
         }
+        static const bool s_every = std::getenv("DTR_MOVE_LOG") != nullptr;   // where the camera is, each frame
+        if (const uint32_t c = PPC_LOAD_U32(0x8300EBEC); s_every && c)
+            dtr::Log("Move: %.3f %.3f %.3f", LoadF(base, c + 848), LoadF(base, c + 852), LoadF(base, c + 856));
     }
     double dx = 0, dy = 0;
     if (who != dtr::player::Current() || (from != kFromHuman && from != kFromDog))

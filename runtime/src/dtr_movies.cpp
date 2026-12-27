@@ -1,25 +1,25 @@
-// Dead to Rights Retribution: the startup logos.
+// Dead to Rights: Retribution: the startup logos.
 //
-// Both logos are one movie (common/movies/bng_eu.bik) that takes no button. sub_825AE580 moves a
-// movie on by one frame (r3 = the game's movie object, with its state at +160; 7 = finished).
-// With skip_intro the logo movie counts as finished straight away. kernel/fs.cpp tells which movie
-// is open; the story's opening movie, which any button skips, is left alone.
+// The publisher's and maker's logos take about ten seconds and no button ends them. The title
+// screen's script asks whether to show them (ffIsIntroSplashAvailable, sub_8252E4C8); with
+// skip_intro the answer is no. The legal text before them is on screen while the game loads.
 #include "game.h"
-#if GAME_AFRO
-#include "ppc_recomp_shared.h"
-#include "input.h"
+#if GAME_DTR
 #include "log.h"
+#include "options.h"
 
-extern "C" void __imp__sub_825AE580(PPCContext& ctx, uint8_t* base);
-PPC_FUNC(sub_825AE580)
+#include "ppc_context.h"
+
+extern "C" void __imp__sub_8252E4C8(PPCContext& ctx, uint8_t* base);
+PPC_FUNC(sub_8252E4C8)
 {
-    const uint32_t movie = ctx.r3.u32;
-    __imp__sub_825AE580(ctx, base);
-    if (dtr::SkippingIntro())
-    {
-        if (PPC_LOAD_U32(movie + 160) != 7)
-            dtr::Log("Skip intro: logo movie ended early");
-        PPC_STORE_U32(movie + 160, 7);
-    }
+    __imp__sub_8252E4C8(ctx, base);
+    if (!ctx.r3.u32 || !dtr::options::SkipIntro())
+        return;
+    static bool s_said = false;
+    if (!s_said)
+        dtr::Log("Skip intro: straight to the title screen");
+    s_said = true;
+    ctx.r3.u64 = 0;
 }
 #endif
