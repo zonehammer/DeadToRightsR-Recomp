@@ -20,7 +20,6 @@
 // (each button shows the key or mouse button it is bound to).
 #include "game.h"
 #include "dtr_player.h"
-#include "dtr_custom.h"
 #include "input.h"
 #include "keybinds.h"
 #include "log.h"
@@ -889,11 +888,6 @@ namespace dtr::prompts
     bool ReplaceTexture(uint32_t format, uint32_t w, uint32_t h, bool tiled, uint32_t endian, uint32_t pitch,
                         const uint8_t* data, uint32_t& scale, std::vector<uint8_t>* rgba)
     {
-#if GAME_AFRO
-        if (custom::Replace(format, w, h, tiled, pitch, data, scale, rgba))
-            return true;
-        return ButtonTexture(format, w, h, tiled, endian, pitch, data, scale, rgba);
-#endif
 #if GAME_DTR
         DumpIcon(format, w, h, tiled, endian, pitch, data);
         return ButtonTexture(format, w, h, tiled, endian, pitch, data, scale, rgba);

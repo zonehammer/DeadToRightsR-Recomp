@@ -17,14 +17,13 @@ ART(menu, "art/menu.png")
 ART(box, "art/box.png")
 ART(bar, "art/bar.png")
 ART(stroke, "art/stroke.png")
-ART(splash, "splash.jpg")
 
 namespace dtr::menu_art
 {
     const File* Find(const char* name)
     {
 #define FILE_(n) { #n, dtr_art_##n, size_t(dtr_art_##n##_end - dtr_art_##n) }
-        static const File files[] = { FILE_(menu), FILE_(box), FILE_(bar), FILE_(stroke), FILE_(splash) };
+        static const File files[] = { FILE_(menu), FILE_(box), FILE_(bar), FILE_(stroke) };
         for (const File& f : files)
             if (!std::strcmp(f.name, name))
                 return &f;

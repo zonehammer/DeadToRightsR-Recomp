@@ -40,7 +40,7 @@ namespace dtr::options
         std::atomic<bool> s_inCutscene{ false };
         std::atomic<int> s_videoMode{ GAME_AFRO || GAME_DTR ? 0 : 1 };
         int s_scale = 1, s_scaleRunning = 1;
-        std::atomic<int> s_aa{ 0 }, s_filter{ 0 }, s_fullscreen{ 0 }, s_showFps{ 0 }, s_sharpness{ 50 }, s_filmGrain{ 100 }, s_fov{ 90 }, s_widescreen{ GAME_AFRO || GAME_DTR ? 1 : 0 }, s_wideScenes{ 1 }, s_widescreenHud{ 1 }, s_hideBorders{ 0 }, s_vsync{ 0 }, s_buttonPrompts{ 0 }, s_mouseAim{ 1 }, s_mouseSens{ 50 }, s_mouseInvert{ 0 }, s_mouseDirect{ 1 }, s_mouseNative{ 1 }, s_skipIntro{ 1 }, s_musicMode{ 0 }, s_musicVolume{ 80 }, s_musicShuffle{ 1 }, s_outfit{ 0 }, s_hair{ 0 }, s_skin{ 0 }, s_brightness{ 0 }, s_contrast{ 100 }, s_gamma{ 100 }, s_saturation{ 100 }, s_aniso{ 1 }, s_hdMap{ 1 }, s_voices{ 0 }, s_godMode2{ 0 }, s_infiniteSp2{ 0 }, s_boost{ 0 }, s_boost2{ 0 }, s_splitScreen{ 0 }, s_deadzoneLeft{ 0 }, s_deadzoneRight{ 0 }, s_autoBackup{ 1 }, s_shaderCache{ 1 }, s_asyncShaders{ 1 }, s_shaderPreload{ 0 }, s_adaptiveWatch{ 1 }, s_refreshGpuMemory{ 0 }, s_gpuWait{ 1 }, s_rov{ 0 }, s_vibration{ 1 }, s_achievementPopups{ 1 }, s_godMode{ 0 }, s_infiniteAmmo{ 0 }, s_infiniteEnergy{ 0 }, s_infiniteGauge{ 0 }, s_oneHitKills{ 0 }, s_customLook{ 1 }, s_infiniteGold{ 0 }, s_infiniteTequila{ 0 }, s_fastBombs{ 0 }, s_bloom{ GAME_AFRO || GAME_DTR ? 100 : 50 }, s_dofStrength{ GAME_DTR ? 50 : 100 }, s_motionStrength{ 50 }, s_colourStrength{ 100 }, s_shakeStrength{ 100 }, s_cameraFov{ kGameCameraFov }, s_aimView{ 100 }, s_crosshair{ 100 }, s_effects30{ 1 }, s_motionBlur{ 1 }, s_depthOfField{ 1 }, s_cameraShake{ 1 }, s_language{ 0 }, s_screenFilter{ 0 }, s_screenFilterStrength{ 100 };
+        std::atomic<int> s_aa{ 0 }, s_filter{ 0 }, s_fullscreen{ 0 }, s_showFps{ 0 }, s_sharpness{ 50 }, s_filmGrain{ 100 }, s_fov{ 90 }, s_widescreen{ GAME_AFRO || GAME_DTR ? 1 : 0 }, s_wideScenes{ 1 }, s_widescreenHud{ 1 }, s_hideBorders{ 0 }, s_vsync{ 0 }, s_buttonPrompts{ 0 }, s_mouseAim{ 1 }, s_mouseSens{ 50 }, s_mouseInvert{ 0 }, s_mouseDirect{ 1 }, s_mouseNative{ 1 }, s_skipIntro{ 1 }, s_musicMode{ 0 }, s_musicVolume{ 80 }, s_musicShuffle{ 1 }, s_outfit{ 0 }, s_hair{ 0 }, s_skin{ 0 }, s_brightness{ 0 }, s_contrast{ 100 }, s_gamma{ 100 }, s_saturation{ 100 }, s_aniso{ 1 }, s_hdMap{ 1 }, s_voices{ 0 }, s_godMode2{ 0 }, s_infiniteSp2{ 0 }, s_boost{ 0 }, s_boost2{ 0 }, s_splitScreen{ 0 }, s_deadzoneLeft{ 0 }, s_deadzoneRight{ 0 }, s_autoBackup{ 1 }, s_shaderCache{ 1 }, s_asyncShaders{ 1 }, s_shaderPreload{ 0 }, s_adaptiveWatch{ 1 }, s_refreshGpuMemory{ 0 }, s_gpuWait{ 1 }, s_rov{ 0 }, s_vibration{ 1 }, s_achievementPopups{ 1 }, s_godMode{ 0 }, s_infiniteAmmo{ 0 }, s_infiniteEnergy{ 0 }, s_infiniteGauge{ 0 }, s_oneHitKills{ 0 }, s_infiniteGold{ 0 }, s_infiniteTequila{ 0 }, s_fastBombs{ 0 }, s_bloom{ GAME_AFRO || GAME_DTR ? 100 : 50 }, s_dofStrength{ GAME_DTR ? 50 : 100 }, s_motionStrength{ 50 }, s_colourStrength{ 100 }, s_shakeStrength{ 100 }, s_cameraFov{ kGameCameraFov }, s_aimView{ 100 }, s_crosshair{ 100 }, s_effects30{ 1 }, s_motionBlur{ 1 }, s_depthOfField{ 1 }, s_cameraShake{ 1 }, s_language{ 0 }, s_screenFilter{ 0 }, s_screenFilterStrength{ 100 };
         // dtr.ini lives next to the exe, where the launcher edits it - not in
         // whatever folder the game was started from (two copies drifted apart:
         // launcher settings "not saving"). An older copy in the current folder
@@ -273,7 +273,6 @@ namespace dtr::options
         std::fprintf(f, "one_hit_kills = %d\n", s_oneHitKills.load());
 #endif
 #if GAME_AFRO
-        std::fprintf(f, "# custom_look: DTR as you made him in the launcher (1), or as the game has him (0)\ncustom_look = %d\n", s_customLook.load());
         std::fprintf(f, "# bloom, dof_strength, shake_strength: how strong the game's own glow, distance blur and camera shake are, 0 to 100 (100 = as designed)\n");
         std::fprintf(f, "bloom = %d\ndof_strength = %d\nshake_strength = %d\n", s_bloom.load(), s_dofStrength.load(), s_shakeStrength.load());
         std::fprintf(f, "# cheats (work at once): god_mode = no damage (turn it off for the first boss: the story needs you to lose), one_hit_kills, infinite_focus\n");
@@ -678,7 +677,6 @@ namespace dtr::options
                 else if (!std::strcmp(key, "infinite_focus")) s_infiniteGauge = value != 0;
                 else if (!std::strcmp(key, "infinite_gold")) s_infiniteGold = value != 0;
                 else if (!std::strcmp(key, "one_hit_kills")) s_oneHitKills = value != 0;
-                else if (!std::strcmp(key, "custom_look")) s_customLook = value != 0;
                 else if (!std::strcmp(key, "infinite_tequila")) s_infiniteTequila = value != 0;
                 else if (!std::strcmp(key, "fast_bombs")) s_fastBombs = value != 0;
 #if GAME_FR || GAME_JWSH || GAME_LP2 || GAME_DWG3 || GAME_QT || GAME_VBFA || GAME_AFRO || GAME_DTR
@@ -1031,8 +1029,6 @@ namespace dtr::options
     }
     bool OneHitKills() { return s_oneHitKills.load(std::memory_order_relaxed) != 0; }
     void SetOneHitKills(bool v) { s_oneHitKills = v; Save(); }
-    bool CustomLook() { return s_customLook.load(std::memory_order_relaxed) != 0; }
-    void SetCustomLook(bool v) { s_customLook = v; Save(); }
     bool InfiniteGold() { return s_infiniteGold.load(std::memory_order_relaxed) != 0; }
     void SetInfiniteGold(bool v) { s_infiniteGold = v; Save(); }
     bool InfiniteTequila() { return s_infiniteTequila.load(std::memory_order_relaxed) != 0; }

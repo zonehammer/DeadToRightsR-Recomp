@@ -77,9 +77,6 @@ namespace dtr::options
     void SetEffects(const Effects& e);
     bool OneHitKills();
     void SetOneHitKills(bool v);
-    // Dead to Rights Retribution: the look made in the launcher (dtr_custom.cpp), on.
-    bool CustomLook();
-    void SetCustomLook(bool v);
     bool InfiniteTequila();
     void SetInfiniteTequila(bool v);
     bool FastBombs();

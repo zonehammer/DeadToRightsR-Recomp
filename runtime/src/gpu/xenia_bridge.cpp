@@ -16,7 +16,6 @@
 #include "os.h"
 #include "input.h"
 #include "achievements.h"
-#include "dtr_custom.h"
 #include "keybinds.h"
 #include "gpu_info.h"
 #include "photo.h"
@@ -607,10 +606,6 @@ namespace
         return made.first.get();
     }
 
-    // The splash: the project's picture over the window while the game starts behind it.
-    constexpr double kSplashShown = 4.0, kSplashFade = 0.8;
-    bool s_splash = false;
-    std::chrono::steady_clock::time_point s_splashStart{};   // its first picture on the screen
 
     bool PopupPending()
     {
@@ -680,8 +675,6 @@ namespace
                 ImGui::PopStyleColor(2);
             }
 
-            if (s_splash)
-                DrawSplash(io);
 
             DrawPopup(io, scale);
 
@@ -706,39 +699,12 @@ namespace
                 DrawPhoto(io, scale);
             }
 
-            if (!dtr::textentry::Active() && !s_overlayOpen && !dtr::options::ShowFps() && !s_splash && !PopupPending() && s_quitHold < 0 &&
+            if (!dtr::textentry::Active() && !s_overlayOpen && !dtr::options::ShowFps() && !PopupPending() && s_quitHold < 0 &&
                 !dtr::photo::Active() && dtr::photo::Toast().empty())
                 Close();
         }
 
     private:
-        static void DrawSplash(ImGuiIO& io)
-        {
-            const auto now = std::chrono::steady_clock::now();
-            if (s_splashStart == std::chrono::steady_clock::time_point{})
-            {
-                s_splashStart = now;
-                dtr::renderer_host::Log("Splash: on screen");
-            }
-            const double t = std::chrono::duration<double>(now - s_splashStart).count();
-            const ImTextureID picture = ArtPicture("splash");
-            if (t >= kSplashShown + kSplashFade || !picture)
-            {
-                s_splash = false;
-                s_art.erase("splash");
-                dtr::renderer_host::Log("Splash: gone");
-                return;
-            }
-            // The whole window, black where its shape differs from the picture's (16:9).
-            const float a = float(std::clamp(1.0 - (t - kSplashShown) / kSplashFade, 0.0, 1.0));
-            const ImVec2 d = io.DisplaySize;
-            const float w = std::min(d.x, d.y * 1672 / 941), h = w * 941 / 1672;
-            const ImU32 col = IM_COL32(255, 255, 255, int(a * 255));
-            ImDrawList* dl = ImGui::GetForegroundDrawList();
-            dl->AddRectFilled(ImVec2(0, 0), d, IM_COL32(0, 0, 0, int(a * 255)));
-            dl->AddImage(picture, ImVec2((d.x - w) * 0.5f, (d.y - h) * 0.5f), ImVec2((d.x + w) * 0.5f, (d.y + h) * 0.5f), ImVec2(0, 0), ImVec2(1, 1), col);
-        }
-
         // Controller navigation for the F1 menu: every connected controller drives it
         // (d-pad or left stick move; left / right change the lit option, as in the
         // game's menus; right or A goes from the ring to the options, B back to the
@@ -2985,7 +2951,7 @@ namespace
     {
         if (!s_imgui)
             return;
-        if (!s_overlay && (dtr::textentry::Active() || s_overlayOpen || dtr::options::ShowFps() || s_splash || PopupPending() || s_quitHold >= 0 ||
+        if (!s_overlay && (dtr::textentry::Active() || s_overlayOpen || dtr::options::ShowFps() || PopupPending() || s_quitHold >= 0 ||
                            dtr::photo::Active() || !dtr::photo::Toast().empty()))
             s_overlay = new OverlayDialog(s_imgui.get());
     }
@@ -3005,7 +2971,6 @@ namespace
         LoadOverlayFonts(s_imgui->GetIO());   // before the font texture is built
         s_imgui->SetPresenterAndImmediateDrawer(presenter, s_immediateDrawer.get());
         ApplyPostProcessing();
-        s_splash = !std::getenv("DTR_NO_SPLASH");
         if (dtr::options::Fullscreen())
             s_window->app->CallInUIThreadDeferred([] { s_window->window->SetFullscreen(true); });
         UpdateOverlay();

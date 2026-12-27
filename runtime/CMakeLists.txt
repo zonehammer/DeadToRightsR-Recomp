@@ -65,8 +65,8 @@ else()
 endif()
 
 add_executable(DTRRecomp ${DTR_RUNTIME_SOURCES} ${DTR_STUBS_CPP})
-# The F1 menu's pictures and the splash, inside the program (menu_art.cpp).
-file(GLOB DTR_ART_FILES CONFIGURE_DEPENDS ${CMAKE_SOURCE_DIR}/launcher/art/*.png ${CMAKE_SOURCE_DIR}/launcher/splash.jpg)
+# The F1 menu's pictures, inside the program (menu_art.cpp).
+file(GLOB DTR_ART_FILES CONFIGURE_DEPENDS ${CMAKE_SOURCE_DIR}/launcher/art/*.png)
 set_source_files_properties(${CMAKE_CURRENT_SOURCE_DIR}/src/menu_art.cpp PROPERTIES
                             COMPILE_DEFINITIONS "DTR_ART_DIR=\"${CMAKE_SOURCE_DIR}/launcher\"" OBJECT_DEPENDS "${DTR_ART_FILES}")
 if(WIN32)
