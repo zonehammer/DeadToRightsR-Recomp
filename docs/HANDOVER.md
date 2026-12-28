@@ -6,6 +6,7 @@ Dead to Rights: Retribution, disc for USA and Europe (En, Fr, Es, It), title ID 
 | Functions hooked | File | Why |
 |---|---|---|
 | sub_8263DE00 | dtr_dlc.cpp | reading the DLC's list: takes one extra word out of a version 4 list (in memory only) |
+| sub_8296AF00 | dtr_fps.cpp | queues a picture for the screen (r3 bits 8 to 11: vblanks after the one before). The game asks for one while it loads, so loading ran at twice the chosen rate; always two now. `DTR_ONE_VBLANK=1`: as it was |
 | sub_828A4828 | dtr_fps.cpp | the game's step: even steps near the wanted rate |
 | sub_8252E4C8 | dtr_movies.cpp | "are there startup logos?" (ffIsIntroSplashAvailable) |
 | sub_82580AB8, sub_8289AF80 | dtr_camera.cpp | mouse 1:1; field of view, aiming view, ultrawide cameras |
