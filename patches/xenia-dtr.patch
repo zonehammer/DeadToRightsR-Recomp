@@ -7037,10 +7037,18 @@ index c0bb7420a..d5680d710 100644
    // Returns true if any downloads were submitted to the command processor.
    bool InitializeTraceSubmitDownloads();
 diff --git a/src/xenia/gpu/d3d12/d3d12_shared_memory.cc b/src/xenia/gpu/d3d12/d3d12_shared_memory.cc
-index 901d45925..2713bed92 100644
+index 901d45925..6789d4f5f 100644
 --- a/src/xenia/gpu/d3d12/d3d12_shared_memory.cc
 +++ b/src/xenia/gpu/d3d12/d3d12_shared_memory.cc
-@@ -317,6 +317,11 @@ bool D3D12SharedMemory::AllocateSparseHostGpuMemoryRange(
+@@ -17,6 +17,7 @@
+ #include "xenia/base/cvar.h"
+ #include "xenia/base/logging.h"
+ #include "xenia/base/math.h"
++#include "xenia/base/xxhash.h"
+ #include "xenia/gpu/d3d12/d3d12_command_processor.h"
+ #include "xenia/ui/d3d12/d3d12_util.h"
+ 
+@@ -317,9 +318,80 @@ bool D3D12SharedMemory::AllocateSparseHostGpuMemoryRange(
  
  bool D3D12SharedMemory::UploadRanges(
      const std::vector<std::pair<uint32_t, uint32_t>>& upload_page_ranges) {
@@ -7052,6 +7060,87 @@ index 901d45925..2713bed92 100644
    if (upload_page_ranges.empty()) {
      return true;
    }
++  if (DTRSkipUnchanged()) {
++    // Pages are read once, into a copy, so that what was compared is what is
++    // sent even if the game writes to them meanwhile.
++    constexpr uint32_t kPagesAtOnce = 64;
++    const uint32_t page_log2 = page_size_log2();
++    dtr_upload_copy_.resize(size_t(kPagesAtOnce) << page_log2);
++    bool any_sent = false;
++    for (auto range : upload_page_ranges) {
++      trace_writer_.WriteMemoryRead(range.first << page_log2,
++                                    range.second << page_log2);
++      for (uint32_t done = 0; done < range.second; done += kPagesAtOnce) {
++        uint32_t first = range.first + done;
++        uint32_t count = std::min(kPagesAtOnce, range.second - done);
++        MakeRangeValid(first << page_log2, count << page_log2, false);
++        std::memcpy(dtr_upload_copy_.data(),
++                    memory().TranslatePhysical(first << page_log2),
++                    size_t(count) << page_log2);
++        uint64_t changed = 0;
++        for (uint32_t i = 0; i < count; ++i) {
++          if (DTRPageContents(
++                  first + i,
++                  XXH3_64bits(dtr_upload_copy_.data() + (size_t(i) << page_log2),
++                              size_t(1) << page_log2))) {
++            changed |= uint64_t(1) << i;
++          }
++        }
++        for (uint32_t i = 0; i < count;) {
++          if (!(changed >> i & 1)) {
++            ++i;
++            continue;
++          }
++          uint32_t end = i + 1;
++          while (end < count && (changed >> end & 1)) {
++            ++end;
++          }
++          if (!any_sent) {
++            any_sent = true;
++            CommitUAVWritesAndTransitionBuffer(D3D12_RESOURCE_STATE_COPY_DEST);
++            command_processor_.SubmitBarriers();
++          }
++          while (i < end) {
++            ID3D12Resource* upload_buffer;
++            size_t upload_offset, upload_size;
++            uint8_t* mapping = upload_buffer_pool_->RequestPartial(
++                command_processor_.GetCurrentSubmission(),
++                size_t(end - i) << page_log2, size_t(1) << page_log2,
++                &upload_buffer, &upload_offset, &upload_size, nullptr);
++            if (mapping == nullptr) {
++              XELOGE("Shared memory: Failed to get an upload buffer");
++              // Not sent: to be sent the next time these pages are asked for.
++              DTRForgetPages(first + i, count - i);
++              return false;
++            }
++            std::memcpy(mapping,
++                        dtr_upload_copy_.data() + (size_t(i) << page_log2),
++                        upload_size);
++            command_processor_.GetDeferredCommandList().D3DCopyBufferRegion(
++                buffer_, UINT64(first + i) << page_log2, upload_buffer,
++                UINT64(upload_offset), UINT64(upload_size));
++            i += uint32_t(upload_size >> page_log2);
++          }
++        }
++      }
++    }
++    return true;
++  }
+   CommitUAVWritesAndTransitionBuffer(D3D12_RESOURCE_STATE_COPY_DEST);
+   command_processor_.SubmitBarriers();
+   auto& command_list = command_processor_.GetDeferredCommandList();
+diff --git a/src/xenia/gpu/d3d12/d3d12_shared_memory.h b/src/xenia/gpu/d3d12/d3d12_shared_memory.h
+index fbb7e51b2..0961c4699 100644
+--- a/src/xenia/gpu/d3d12/d3d12_shared_memory.h
++++ b/src/xenia/gpu/d3d12/d3d12_shared_memory.h
+@@ -112,6 +112,7 @@ class D3D12SharedMemory : public SharedMemory {
+   D3D12_CPU_DESCRIPTOR_HANDLE buffer_descriptor_heap_start_;
+ 
+   std::unique_ptr<ui::d3d12::D3D12UploadBufferPool> upload_buffer_pool_;
++  std::vector<uint8_t> dtr_upload_copy_;
+ 
+   // Created temporarily, only for downloading.
+   ID3D12Resource* trace_download_buffer_ = nullptr;
 diff --git a/src/xenia/gpu/d3d12/d3d12_texture_cache.cc b/src/xenia/gpu/d3d12/d3d12_texture_cache.cc
 index b96c200b9..0f73aca81 100644
 --- a/src/xenia/gpu/d3d12/d3d12_texture_cache.cc
@@ -25300,10 +25389,27 @@ index 6adf4f364..735d8bc3f 100644
    // If failed to create, may contain nullptr to prevent attempting to create a
    // render target twice.
 diff --git a/src/xenia/gpu/shared_memory.cc b/src/xenia/gpu/shared_memory.cc
-index 50694fdfe..b7e2f7307 100644
+index 50694fdfe..c75be5260 100644
 --- a/src/xenia/gpu/shared_memory.cc
 +++ b/src/xenia/gpu/shared_memory.cc
-@@ -112,6 +112,13 @@ void SharedMemory::ClearCache() {
+@@ -10,6 +10,7 @@
+ #include "xenia/gpu/shared_memory.h"
+ 
+ #include <algorithm>
++#include <cstdlib>
+ #include <utility>
+ 
+ #include "xenia/base/assert.h"
+@@ -31,6 +32,8 @@ SharedMemory::~SharedMemory() { ShutdownCommon(); }
+ void SharedMemory::InitializeCommon() {
+   system_page_flags_.clear();
+   system_page_flags_.resize(((kBufferSize >> page_size_log2_) + 63) / 64);
++  dtr_page_hashes_.assign(kBufferSize >> page_size_log2_, 0);
++  dtr_page_changes_.assign(kBufferSize >> page_size_log2_, 0);
+ 
+   memory_invalidation_callback_handle_ =
+       memory_.RegisterPhysicalMemoryInvalidationCallback(
+@@ -112,6 +115,13 @@ void SharedMemory::ClearCache() {
    }
  }
  
@@ -25317,8 +25423,67 @@ index 50694fdfe..b7e2f7307 100644
  SharedMemory::GlobalWatchHandle SharedMemory::RegisterGlobalWatch(
      GlobalWatchCallback callback, void* callback_context) {
    GlobalWatch* watch = new GlobalWatch;
+@@ -272,6 +282,44 @@ bool SharedMemory::AllocateSparseHostGpuMemoryRange(
+   return false;
+ }
+ 
++bool SharedMemory::DTRSkipUnchanged() {
++  static const bool skip = !std::getenv("DTR_OLD_UPLOADS");
++  return skip;
++}
++
++bool SharedMemory::DTRChangedSince(uint32_t start, uint32_t length,
++                                   uint64_t change_number) const {
++  if (!length || start >= kBufferSize || dtr_page_changes_.empty()) {
++    return true;
++  }
++  uint32_t last = start + (std::min(length, kBufferSize - start) - 1);
++  for (uint32_t i = start >> page_size_log2_; i <= last >> page_size_log2_;
++       ++i) {
++    if (dtr_page_changes_[i] > change_number) {
++      return true;
++    }
++  }
++  return false;
++}
++
++bool SharedMemory::DTRPageContents(uint32_t page, uint64_t hash) {
++  hash += !hash;
++  if (dtr_page_hashes_[page] == hash) {
++    return false;
++  }
++  dtr_page_hashes_[page] = hash;
++  dtr_page_changes_[page] = ++dtr_change_number_;
++  return true;
++}
++
++void SharedMemory::DTRForgetPages(uint32_t first, uint32_t count) {
++  auto global_lock = global_critical_region_.Acquire();
++  for (uint32_t i = first; i < first + count; ++i) {
++    dtr_page_hashes_[i] = 0;
++    system_page_flags_[i >> 6].valid &= ~(uint64_t(1) << (i & 63));
++  }
++}
++
+ void SharedMemory::MakeRangeValid(uint32_t start, uint32_t length,
+                                   bool written_by_gpu) {
+   if (length == 0 || start >= kBufferSize) {
+@@ -281,6 +329,13 @@ void SharedMemory::MakeRangeValid(uint32_t start, uint32_t length,
+   uint32_t last = start + length - 1;
+   uint32_t valid_page_first = start >> page_size_log2_;
+   uint32_t valid_page_last = last >> page_size_log2_;
++  if (written_by_gpu) {
++    ++dtr_change_number_;
++    for (uint32_t i = valid_page_first; i <= valid_page_last; ++i) {
++      dtr_page_hashes_[i] = 0;
++      dtr_page_changes_[i] = dtr_change_number_;
++    }
++  }
+   uint32_t valid_block_first = valid_page_first >> 6;
+   uint32_t valid_block_last = valid_page_last >> 6;
+ 
 diff --git a/src/xenia/gpu/shared_memory.h b/src/xenia/gpu/shared_memory.h
-index 23249236c..038a7bc42 100644
+index 23249236c..5e924310b 100644
 --- a/src/xenia/gpu/shared_memory.h
 +++ b/src/xenia/gpu/shared_memory.h
 @@ -26,12 +26,18 @@ namespace gpu {
@@ -25340,6 +25505,45 @@ index 23249236c..038a7bc42 100644
  
    typedef void (*GlobalWatchCallback)(
        const std::unique_lock<std::recursive_mutex>& global_lock, void* context,
+@@ -94,6 +100,15 @@ class SharedMemory {
+   // regions in those pages.
+   void RangeWrittenByGpu(uint32_t start, uint32_t length);
+ 
++  // DTR: the game writing a few bytes marks up to 256 KB around them as
++  // changed, so most of what is sent again still holds the same data. Each page
++  // has the hash of what was last sent, and the number of its last real change
++  // (GPU command thread only). DTR_OLD_UPLOADS=1: as it was.
++  static bool DTRSkipUnchanged();
++  uint64_t DTRChangeNumber() const { return dtr_change_number_; }
++  bool DTRChangedSince(uint32_t start, uint32_t length,
++                       uint64_t change_number) const;
++
+  protected:
+   SharedMemory(Memory& memory);
+   // Call in implementation-specific initialization.
+@@ -125,6 +140,11 @@ class SharedMemory {
+   virtual bool AllocateSparseHostGpuMemoryRange(uint32_t offset_allocations,
+                                                 uint32_t length_allocations);
+ 
++  // DTR: notes what a page holds now; false if it's what was sent before.
++  bool DTRPageContents(uint32_t page, uint64_t hash);
++  // DTR: these couldn't be sent, so they aren't up to date after all.
++  void DTRForgetPages(uint32_t first, uint32_t count);
++
+   // Mark the memory range as updated and protect it.
+   void MakeRangeValid(uint32_t start, uint32_t length, bool written_by_gpu);
+ 
+@@ -163,6 +183,10 @@ class SharedMemory {
+   // touched pages of the buffer of this size will be invalidated).
+   uint32_t page_size_log2_;
+ 
++  std::vector<uint64_t> dtr_page_hashes_;  // 0: not known
++  std::vector<uint64_t> dtr_page_changes_;
++  uint64_t dtr_change_number_ = 1;
++
+   bool EnsureHostGpuMemoryAllocated(uint32_t start, uint32_t length);
+   uint32_t host_gpu_memory_sparse_granularity_log2_ = UINT32_MAX;
+   std::vector<uint64_t> host_gpu_memory_sparse_allocated_;
 diff --git a/src/xenia/gpu/spirv_shader_translator_fetch.cc b/src/xenia/gpu/spirv_shader_translator_fetch.cc
 index e0fd8440d..15115f823 100644
 --- a/src/xenia/gpu/spirv_shader_translator_fetch.cc
@@ -25375,7 +25579,7 @@ index e0fd8440d..15115f823 100644
                                    builder_->makeUintConstant(6)));
          {
 diff --git a/src/xenia/gpu/texture_cache.cc b/src/xenia/gpu/texture_cache.cc
-index 46820e2bb..78298fb50 100644
+index 46820e2bb..8b025208d 100644
 --- a/src/xenia/gpu/texture_cache.cc
 +++ b/src/xenia/gpu/texture_cache.cc
 @@ -11,7 +11,14 @@
@@ -25504,7 +25708,7 @@ index 46820e2bb..78298fb50 100644
    if (texture_became_outdated_.exchange(false, std::memory_order_acquire)) {
      // A texture has become outdated - make sure whether textures are outdated
      // is rechecked in this draw and in subsequent ones to reload the new data
-@@ -527,6 +608,16 @@ void TextureCache::Texture::WatchCallback(
+@@ -527,6 +608,17 @@ void TextureCache::Texture::WatchCallback(
    }
  }
  
@@ -25516,12 +25720,13 @@ index 46820e2bb..78298fb50 100644
 +    base_watch_handle_ = nullptr;
 +  }
 +  base_outdated_ = true;
++  dtr_base_change = 0;
 +}
 +
  void TextureCache::WatchCallback(
      const std::unique_lock<std::recursive_mutex>& global_lock, void* context,
      void* data, uint64_t argument, bool invalidated_by_gpu) {
-@@ -539,6 +630,7 @@ void TextureCache::WatchCallback(
+@@ -539,6 +631,7 @@ void TextureCache::WatchCallback(
  void TextureCache::DestroyAllTextures(bool from_destructor) {
    ResetTextureBindings(from_destructor);
    textures_.clear();
@@ -25529,7 +25734,7 @@ index 46820e2bb..78298fb50 100644
    COUNT_profile_set("gpu/texture_cache/textures", 0);
  }
  
-@@ -558,6 +650,55 @@ TextureCache::Texture* TextureCache::FindOrCreateTexture(TextureKey key) {
+@@ -558,6 +651,55 @@ TextureCache::Texture* TextureCache::FindOrCreateTexture(TextureKey key) {
               scaled_resolve_guest_layout.mips_total_extent_bytes))) {
        key.scaled_resolve = 1;
      }
@@ -25585,7 +25790,7 @@ index 46820e2bb..78298fb50 100644
    }
  
    uint32_t host_width = key.GetWidth();
-@@ -584,7 +725,24 @@ TextureCache::Texture* TextureCache::FindOrCreateTexture(TextureKey key) {
+@@ -584,7 +726,24 @@ TextureCache::Texture* TextureCache::FindOrCreateTexture(TextureKey key) {
    // previously 0, now not 0, to save memory - common case in streaming.
    auto found_texture_it = textures_.find(key);
    if (found_texture_it != textures_.end()) {
@@ -25611,7 +25816,48 @@ index 46820e2bb..78298fb50 100644
    }
  
    // Create the texture and add it to the map.
-@@ -675,6 +833,65 @@ bool TextureCache::LoadTextureData(Texture& texture) {
+@@ -661,11 +820,40 @@ bool TextureCache::LoadTextureData(Texture& texture) {
+     }
+   }
+ 
++  // DTR: only what really changed. A resolve at a higher resolution isn't in
++  // the shared memory, so those are always loaded.
++  if (SharedMemory::DTRSkipUnchanged() && !texture_key.scaled_resolve) {
++    base_outdated =
++        base_outdated &&
++        (!texture.dtr_base_change ||
++         shared_memory().DTRChangedSince(
++             texture_key.base_page << 12,
++             xe::align(texture.GetGuestBaseSize(), UINT32_C(16)),
++             texture.dtr_base_change));
++    mips_outdated =
++        mips_outdated &&
++        (!texture.dtr_mips_change ||
++         shared_memory().DTRChangedSince(
++             texture_key.mip_page << 12,
++             xe::align(texture.GetGuestMipsSize(), UINT32_C(16)),
++             texture.dtr_mips_change));
++    if (!base_outdated && !mips_outdated) {
++      texture.MakeUpToDateAndWatch(global_critical_region_.Acquire());
++      return true;
++    }
++  }
++
+   // Actually load the texture data.
+   if (!LoadTextureDataFromResidentMemoryImpl(texture, base_outdated,
+                                              mips_outdated)) {
+     return false;
+   }
++  if (base_outdated) {
++    texture.dtr_base_change = shared_memory().DTRChangeNumber();
++  }
++  if (mips_outdated) {
++    texture.dtr_mips_change = shared_memory().DTRChangeNumber();
++  }
+ 
+   // Mark the ranges as uploaded and watch them. This is needed for scaled
+   // resolves as well to detect when the CPU wants to reuse the memory for a
+@@ -675,6 +863,65 @@ bool TextureCache::LoadTextureData(Texture& texture) {
  
    texture.LogAction("Loaded");
  
@@ -25677,7 +25923,7 @@ index 46820e2bb..78298fb50 100644
    return true;
  }
  
-@@ -867,6 +1084,59 @@ void TextureCache::ScaledResolveGlobalWatchCallback(
+@@ -867,6 +1114,59 @@ void TextureCache::ScaledResolveGlobalWatchCallback(
      // Resolves themselves do exactly the opposite of what this should do.
      return;
    }
@@ -25738,7 +25984,7 @@ index 46820e2bb..78298fb50 100644
    // invalidated by their shared memory watches.
    uint32_t resolve_page_first = address_first >> 12;
 diff --git a/src/xenia/gpu/texture_cache.h b/src/xenia/gpu/texture_cache.h
-index c892eee32..15faacd79 100644
+index c892eee32..c3a56feca 100644
 --- a/src/xenia/gpu/texture_cache.h
 +++ b/src/xenia/gpu/texture_cache.h
 @@ -16,6 +16,7 @@
@@ -25796,19 +26042,22 @@ index c892eee32..15faacd79 100644
    struct TextureKey {
      // Dimensions minus 1 are stored similarly to how they're stored in fetch
      // constants so fewer bits can be used, while the maximum size (8192 for 2D)
-@@ -233,6 +260,11 @@ class TextureCache {
+@@ -233,6 +260,14 @@ class TextureCache {
      void WatchCallback(
          const std::unique_lock<std::recursive_mutex>& global_lock, bool is_mip);
  
 +    // DTR: the host texture is an HD replacement, this many times larger.
 +    uint32_t dtr_hd_scale = 0;
++    // DTR: SharedMemory::DTRChangeNumber when the base and the mips were last
++    // loaded; 0: to be loaded whatever the memory holds.
++    uint64_t dtr_base_change = 0, dtr_mips_change = 0;
 +    // Load the base level again though its memory hasn't changed.
 +    void DTROutdate(const std::unique_lock<std::recursive_mutex>& global_lock);
 +
      // For LRU caching - updates the last usage frame and moves the texture to
      // the end of the usage queue. Must be called any time the texture is
      // referenced by any GPU work in the implementation to make sure it's not
-@@ -241,6 +273,13 @@ class TextureCache {
+@@ -241,6 +276,13 @@ class TextureCache {
  
      void LogAction(const char* action) const;
  
@@ -25822,7 +26071,7 @@ index c892eee32..15faacd79 100644
     protected:
      explicit Texture(TextureCache& texture_cache, const TextureKey& key);
  
-@@ -550,6 +589,19 @@ class TextureCache {
+@@ -550,6 +592,19 @@ class TextureCache {
    // Called when something in a texture binding is changed for the
    // implementation to update the internal dependencies of the binding.
    virtual void UpdateTextureBindingsImpl(uint32_t fetch_constant_mask) {}
@@ -25842,7 +26091,7 @@ index c892eee32..15faacd79 100644
  
   private:
    void UpdateTexturesTotalHostMemoryUsage(uint64_t add, uint64_t subtract);
-@@ -594,8 +646,30 @@ class TextureCache {
+@@ -594,8 +649,30 @@ class TextureCache {
    uint64_t current_submission_index_ = 0;
    uint64_t current_submission_time_ = 0;
  
