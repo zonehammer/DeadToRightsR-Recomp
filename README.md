@@ -72,7 +72,7 @@ At 21:9:
 
 ## Status
 
-**Version 0.2.0.** The game starts, plays, saves and loads. The prologue has been played, all 12 chapters have been
+**Version 0.2.1.** The game starts, plays, saves and loads. The prologue has been played, all 12 chapters have been
 started and their openings looked at, and the game runs at the same speed at 30, 60 and 120 FPS. Both missions of the GAC
 Pack start and have been played for a few minutes. Nobody has played the game or the missions from start to finish yet, so
 please [report](https://github.com/zonehammer/DeadToRightsR-Recomp/issues) what you find.
@@ -83,6 +83,13 @@ sessions, a real ultrawide monitor, handheld PCs and Linux.
 Known: the 87th Precinct's own mission cards show a green A button, whichever button prompts you use.
 
 Only the European / US disc with English, French, Spanish and Italian is supported (title ID 4E4D07F5).
+
+## What's new in 0.2.1
+
+- **Much less work for the graphics card.** Textures and models that hadn't changed were sent to it again every frame. The
+  opening of chapter one, with the news reporter, takes about a third less graphics time, and other levels gain too.
+- **Loading screens keep to your frame rate.** They ran at twice the rate you picked, with V-Sync on or off.
+- The exes' file properties show the right version after an update.
 
 ## What's new in 0.2.0
 

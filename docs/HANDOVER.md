@@ -70,3 +70,14 @@ the first start.
 - The launcher's Add button gives a title update to Setup (`--update <folder> --repo <name> --extra <file>`), which builds
   it. Setup, its `--play` and later updates use `build-tu1` once `game/title_update/default.xexp` is there.
 - The GitHub builds compile only the disc version; build this one by hand after changing a hook.
+
+## What the graphics card is sent
+
+- A write by the game marks up to 256 KB around it as changed (Xenia, `SharedMemory::MemoryInvalidationCallback`; fewer write
+  traps that way). Textures and vertices next to data written every frame were sent and unpacked again every frame.
+- Now each 4 KB page has the hash of what was last sent (`DTRPageContents`), only changed pages are sent, and a texture is
+  unpacked again only if one of its own pages changed (`DTRChangedSince`). `DTROutdate` (prompts) still forces a reload.
+- News reporter scene (chapter 0, 1440p, SMAA, 120 FPS, RTX 4090): 6.2 ms of GPU time a frame before, 4.2 after.
+  `DTR_OLD_UPLOADS=1`: as it was.
+- Left: chapter 7 has one frame of about 54 ms some 30 s in, with and without this. Cause not found.
+- Measure with no other game running, and with `DTR_DUMP_INTERVAL=9999`: the test pictures cause hitches of their own.
