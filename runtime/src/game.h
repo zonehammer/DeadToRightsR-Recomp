@@ -89,6 +89,8 @@
 #define __imp__sub_8289AF80 __imp__sub_828C3088
 #define sub_828A4828 sub_828CC930
 #define __imp__sub_828A4828 __imp__sub_828CC930
+#define sub_8296AF00 sub_82992E30
+#define __imp__sub_8296AF00 __imp__sub_82992E30
 #else
 #define DTR_ADDR(disc, tu1) (disc)
 #endif

@@ -85,6 +85,28 @@ PPC_FUNC(sub_828A4828)
     dtr::cheats::Tick(saved, base);
 }
 
+// A picture that is ready to be shown: r3 = its address, and in bits 8 to 11 how many vblanks after
+// the one before it goes up. The game asks for two, but for one while it loads and in some films,
+// so those ran at twice the chosen frame rate (240 at 120 FPS, 60 at the console's 30). Two for
+// all of them, as options.cpp sets the vblank to twice the frame rate. DTR_ONE_VBLANK=1: as it was.
+extern "C" void __imp__sub_8296AF00(PPCContext& ctx, uint8_t* base);
+PPC_FUNC(sub_8296AF00)
+{
+    static const bool s_asItWas = std::getenv("DTR_ONE_VBLANK") != nullptr;
+    static uint32_t s_before = 2;
+    const uint32_t interval = (ctx.r3.u32 >> 8) & 15;
+    if (interval != s_before)
+    {
+        static int s_logged = 0;
+        if (s_logged++ < 40)
+            dtr::Log("Frame rate: the game asks for %u vblanks a picture%s", interval, interval < 2 && !s_asItWas ? ", gets 2" : "");
+        s_before = interval;
+    }
+    if (interval < 2 && !s_asItWas)
+        ctx.r3.u64 = (ctx.r3.u32 & ~0xF00u) | 0x200;
+    __imp__sub_8296AF00(ctx, base);
+}
+
 namespace dtr::options
 {
     double GameSpeed()
