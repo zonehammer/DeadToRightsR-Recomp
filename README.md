@@ -40,8 +40,9 @@ The launcher:
 |:---:|:---:|
 | <img src="docs/screenshots/launcher-general.jpg" alt="Launcher, General page"> | <img src="docs/screenshots/launcher-display.jpg" alt="Launcher, Display page"> |
 | <img src="docs/screenshots/launcher-graphics.jpg" alt="Launcher, Graphics page"> | <img src="docs/screenshots/launcher-effects.jpg" alt="Launcher, Effects page"> |
+| <img src="docs/screenshots/launcher-performance.jpg" alt="Launcher, Performance page"> | <img src="docs/screenshots/launcher-help.jpg" alt="Launcher, Help page with Go back to version 0.2.1"> |
 
-The F1 menu over the running game, and the game itself (taken in version 0.2.1):
+The F1 menu over the running game, and the game itself (taken in earlier versions):
 
 | | |
 |:---:|:---:|
@@ -154,7 +155,8 @@ kept on your PC it has to be built again, which takes as long as its first insta
 ## Building by hand
 
 You need Visual Studio 2022 with "Desktop development with C++", CMake, Ninja, Python 3 and
-[llvm-mingw 20261215](https://github.com/mstorsjo/llvm-mingw/releases/tag/20261215) (`ucrt-x86_64`). In a Visual Studio x64
+[llvm-mingw 20261215](https://github.com/mstorsjo/llvm-mingw/releases/tag/20261215) (`ucrt-x86_64`).
+In its `bin` folder, make a copy of `ld.lld.exe` called `lld-link.exe`. In a Visual Studio x64
 command prompt, with `LLVM` set to llvm-mingw's `bin` folder written with forward slashes:
 
 ```bat

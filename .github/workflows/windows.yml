@@ -18,7 +18,7 @@ env:
 jobs:
   build:
     name: Windows
-    runs-on: windows-latest
+    runs-on: windows-2022   # Visual Studio 2022, which 0.3.0 was made and tested with
     permissions:
       contents: write   # to put Setup into a draft release
     steps:
@@ -35,6 +35,7 @@ jobs:
           $got = (Get-FileHash "$env:RUNNER_TEMP\$name.zip" -Algorithm SHA256).Hash.ToLower()
           if ($got -ne $env:LLVM_MINGW_SHA256) { throw "the compiler's download isn't the expected one: $got" }
           Expand-Archive "$env:RUNNER_TEMP\$name.zip" -DestinationPath C:\toolchain
+          Copy-Item C:\toolchain\$name\bin\ld.lld.exe C:\toolchain\$name\bin\lld-link.exe   # the same program goes by its name
           "LLVM_BIN=C:/toolchain/$name/bin" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
 
       - name: Set up Visual Studio's libraries
