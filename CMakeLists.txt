@@ -101,7 +101,7 @@ add_custom_target(setup_files
     COMMAND ${CMAKE_COMMAND} -E copy_if_different ${SDK}/THIRD_PARTY.txt ${CMAKE_BINARY_DIR}/THIRD_PARTY.txt
     COMMAND ${CMAKE_COMMAND} -E tar cf ${CMAKE_BINARY_DIR}/names/setup-files.zip --format=zip ${DTR_SETUP_FILES}
     WORKING_DIRECTORY ${CMAKE_BINARY_DIR} BYPRODUCTS ${CMAKE_BINARY_DIR}/names/setup-files.zip VERBATIM)
-add_dependencies(setup_files ${GAME_EXE} DTRLauncher compiler_files)
+add_dependencies(setup_files ${GAME_EXE} DTRLauncher compiler_files xex_recomp)
 add_executable(DTRSetup WIN32 EXCLUDE_FROM_ALL launcher/setup.cpp launcher/setup.rc)
 target_compile_definitions(DTRSetup PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN)
 target_include_directories(DTRSetup PRIVATE ${CMAKE_BINARY_DIR}/names)
