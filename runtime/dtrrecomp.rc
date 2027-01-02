@@ -1,7 +1,0 @@
-// DTRRecomp.exe's icon; Xenia's window class loads MAINICON.
-MAINICON ICON "../launcher/game.ico"
-
-// Version info (Properties > Details).
-#define DTR_VI_DESCRIPTION "Dead to Rights Retribution Recompiled"
-#define DTR_VI_FILENAME    "DTRRecomp.exe"
-#include "../launcher/versioninfo.rc"

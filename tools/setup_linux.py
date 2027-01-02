@@ -2,7 +2,7 @@
 """Set up and build Dead to Rights Retribution Recompiled on Linux (Steam Deck, Bazzite, other distros).
 
     python3 setup_linux.py --iso ~/Games/DeadToRightsR.iso            # first time
-    python3 setup_linux.py                                   # later: update and rebuild
+    python3 setup_linux.py                                   # later: rebuild
 
 The game is built as a Windows program and runs with Proton (or Wine). Nothing
 is installed system-wide and no root is needed: the tools that aren't already
@@ -10,6 +10,9 @@ there (CMake, Ninja, llvm-mingw for the Windows build, a C++ compiler for the
 recompiler) are downloaded into <folder>/tools, the source goes into
 <folder>/dtr-recomp, and tools/build.py builds it from your disc.
 Needs git and python3 (both come with SteamOS and Bazzite).
+
+This always builds version 0.2.1, the newest one for Linux: version 0.3.0 and later are
+Windows programs made another way, which nobody has tried here yet.
 
 Afterwards add <folder>/dtr-recomp/build/windows/runtime/DTRLauncher.exe to
 Steam (Games > Add a Non-Steam Game) and force Proton in its Compatibility
@@ -29,6 +32,7 @@ import tarfile
 import urllib.request
 import zipfile
 
+LINUX_VERSION = "v0.2.1"
 REPO_URL = "https://github.com/zonehammer/DeadToRightsR-Recomp.git"
 API = "https://api.github.com/repos/"
 
@@ -135,7 +139,7 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--iso", help="your Dead to Rights Retribution disc image (only needed the first time)")
     ap.add_argument("--dir", default=os.path.expanduser("~/dtr-recomp"), help="install folder (default ~/dtr-recomp)")
-    ap.add_argument("--branch", help="build this branch / tag instead of the latest release")
+    ap.add_argument("--branch", help="build this branch / tag instead of 0.2.1")
     ap.add_argument("--title-update", metavar="FILE",
                     help="your copy of Title Update #1, for the GAC Pack's missions (only needed the first time)")
     args = ap.parse_args()
@@ -191,12 +195,7 @@ def main():
         if run(["git", "clone", REPO_URL, repo], env=env) != 0:
             sys.exit("Couldn't download the source code from GitHub.")
     run(["git", "-C", repo, "fetch", "--tags", "--force", "origin"], env=env)
-    ref = args.branch
-    if not ref:
-        try:
-            ref = json.loads(fetch(API + "zonehammer/DeadToRightsR-Recomp/releases/latest"))["tag_name"]
-        except Exception:
-            ref = "main"
+    ref = args.branch or LINUX_VERSION
     if run(["git", "-C", repo, "checkout", "--force", ref], env=env) != 0:
         sys.exit(f"Couldn't check out {ref}.")
     if ref == "main" or (args.branch and not ref.startswith("v")):
@@ -222,7 +221,7 @@ Done. To play:
   2. In its Properties > Compatibility, tick "Force the use of a specific Steam
      Play compatibility tool" and choose Proton (the newest, or Proton Experimental).
   3. Start it from Steam (Game Mode works too). The launcher's Play starts the game.
-Run this again later to update and rebuild.""")
+Run this again later to rebuild.""")
 
 
 if __name__ == "__main__":

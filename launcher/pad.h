@@ -21,7 +21,7 @@
 
 #if LAUNCHER_HAVE_SDL
 #define SDL_MAIN_HANDLED
-#include <SDL.h>
+#include <SDL3/SDL.h>
 #endif
 
 namespace launcher_pad
@@ -96,31 +96,30 @@ namespace launcher_pad
     inline void Read()
     {
 #if LAUNCHER_HAVE_SDL
-        SDL_SetMainReady();
         SDL_SetHint(SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS, "1");   // SDL has no window here; Tick() checks ours
         SDL_SetHint(SDL_HINT_JOYSTICK_THREAD, "1");
-        if (SDL_Init(SDL_INIT_GAMECONTROLLER) == 0)
+        if (SDL_Init(SDL_INIT_GAMEPAD))
         {
-            SDL_GameController* pads[8] = {};
+            SDL_Gamepad* pads[8] = {};
             while (!s_stop)
             {
                 SDL_Event e;
                 while (SDL_PollEvent(&e))
                 {
-                    if (e.type == SDL_CONTROLLERDEVICEADDED)
+                    if (e.type == SDL_EVENT_GAMEPAD_ADDED)
                     {
-                        SDL_GameController* c = SDL_GameControllerOpen(e.cdevice.which);
+                        SDL_Gamepad* c = SDL_OpenGamepad(e.gdevice.which);
                         auto free = std::find(std::begin(pads), std::end(pads), nullptr);
                         if (c && free != std::end(pads) && std::find(std::begin(pads), std::end(pads), c) == std::end(pads))
                             *free = c;
                         else if (c)
-                            SDL_GameControllerClose(c);   // one open too many
+                            SDL_CloseGamepad(c);   // one open too many
                     }
-                    else if (e.type == SDL_CONTROLLERDEVICEREMOVED)
+                    else if (e.type == SDL_EVENT_GAMEPAD_REMOVED)
                         for (auto& c : pads)
-                            if (c && c == SDL_GameControllerFromInstanceID(e.cdevice.which))
+                            if (c && c == SDL_GetGamepadFromID(e.gdevice.which))
                             {
-                                SDL_GameControllerClose(c);
+                                SDL_CloseGamepad(c);
                                 c = nullptr;
                             }
                 }
@@ -131,18 +130,18 @@ namespace launcher_pad
                 {
                     if (!c)
                         continue;
-                    static const struct { SDL_GameControllerButton from; uint32_t to; } kMap[] = {
-                        { SDL_CONTROLLER_BUTTON_DPAD_UP, kUp }, { SDL_CONTROLLER_BUTTON_DPAD_DOWN, kDown },
-                        { SDL_CONTROLLER_BUTTON_DPAD_LEFT, kLeft }, { SDL_CONTROLLER_BUTTON_DPAD_RIGHT, kRight },
-                        { SDL_CONTROLLER_BUTTON_A, kA }, { SDL_CONTROLLER_BUTTON_B, kB },
-                        { SDL_CONTROLLER_BUTTON_LEFTSHOULDER, kLB }, { SDL_CONTROLLER_BUTTON_RIGHTSHOULDER, kRB },
-                        { SDL_CONTROLLER_BUTTON_START, kStart } };
+                    static const struct { SDL_GamepadButton from; uint32_t to; } kMap[] = {
+                        { SDL_GAMEPAD_BUTTON_DPAD_UP, kUp }, { SDL_GAMEPAD_BUTTON_DPAD_DOWN, kDown },
+                        { SDL_GAMEPAD_BUTTON_DPAD_LEFT, kLeft }, { SDL_GAMEPAD_BUTTON_DPAD_RIGHT, kRight },
+                        { SDL_GAMEPAD_BUTTON_SOUTH, kA }, { SDL_GAMEPAD_BUTTON_EAST, kB },
+                        { SDL_GAMEPAD_BUTTON_LEFT_SHOULDER, kLB }, { SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER, kRB },
+                        { SDL_GAMEPAD_BUTTON_START, kStart } };
                     for (auto& m : kMap)
-                        if (SDL_GameControllerGetButton(c, m.from))
+                        if (SDL_GetGamepadButton(c, m.from))
                             all |= m.to;
-                    all |= Stick(SDL_GameControllerGetAxis(c, SDL_CONTROLLER_AXIS_LEFTX), SDL_GameControllerGetAxis(c, SDL_CONTROLLER_AXIS_LEFTY));
-                    const SDL_GameControllerType type = SDL_GameControllerGetType(c);
-                    ps |= type == SDL_CONTROLLER_TYPE_PS3 || type == SDL_CONTROLLER_TYPE_PS4 || type == SDL_CONTROLLER_TYPE_PS5;
+                    all |= Stick(SDL_GetGamepadAxis(c, SDL_GAMEPAD_AXIS_LEFTX), SDL_GetGamepadAxis(c, SDL_GAMEPAD_AXIS_LEFTY));
+                    const SDL_GamepadType type = SDL_GetGamepadType(c);
+                    ps |= type == SDL_GAMEPAD_TYPE_PS3 || type == SDL_GAMEPAD_TYPE_PS4 || type == SDL_GAMEPAD_TYPE_PS5;
                     any = true;
                 }
                 s_buttons = all;
@@ -152,7 +151,7 @@ namespace launcher_pad
             }
             for (auto* c : pads)
                 if (c)
-                    SDL_GameControllerClose(c);
+                    SDL_CloseGamepad(c);
             SDL_Quit();
             return;
         }

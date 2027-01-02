@@ -1,18 +1,18 @@
 // Dead to Rights Retribution Launcher: a small settings window that edits dtr.ini (the same file the
-// in-game F1 overlay uses) and starts DTRRecomp.exe. Drawn like the F1 menu
+// in-game F1 overlay uses) and starts DTRRetribution.exe. Drawn like the F1 menu
 // (menu_ui.h); plain Win32, no dependencies.
 #ifndef UNICODE
 #define UNICODE
 #endif
 #define NOMINMAX
 #include "dtr_version.h"
-#include "game.h"
 #include "keybinds.h"
 #include "gpu_info.h"
 #include "maintenance.h"
 #include "theme.h"
 #include "menu_ui.h"
 #include "extras.h"
+#include "saves.h"
 #include <windows.h>
 #include <commdlg.h>
 #include <shlobj.h>
@@ -20,6 +20,7 @@
 #include <commctrl.h>
 #include <shellapi.h>
 #include <winhttp.h>
+#include <bcrypt.h>
 #include <xinput.h>
 #include <mmsystem.h>
 #include <wincodec.h>
@@ -31,6 +32,7 @@
 #include <cstring>
 #include <filesystem>
 #include <fstream>
+#include <functional>
 #include <map>
 #include <memory>
 #include <string>
@@ -118,9 +120,9 @@ namespace
         kFps = 100, kUltrawide, kWideScenes, kResolution, kFullscreen, kShowFps,
         kFilter, kSharpness, kAntialiasing,
         kMouseAim, kMouseNative, kSensitivity, kInvertY, kVibration,
-        kShaderCache, kVideoMode, kPopups, kSkipIntro, kAniso, kSaveBackups, kBrightness, kContrast, kGamma, kSaturation, kScreenFilter, kFilterStrength, kBloom, kMotion, kDof, kColourFx, kShake, kAimView, kFov, kAsyncShaders, kShaderPreload, kLanguage, kDeadLeft, kDeadRight,
+        kVideoMode, kPopups, kSkipIntro, kAniso, kSaveBackups, kBrightness, kContrast, kGamma, kSaturation, kScreenFilter, kFilterStrength, kBloom, kMotion, kDof, kColourFx, kShake, kAimView, kFov, kAsyncShaders, kRenderer, kLanguage, kDeadLeft, kDeadRight,
         kStatus, kPlay, kSaves, kClearShaders, kKeyboard,
-        kVsync, kCheckUpdates, kReportBug, kUpdateText, kPrompts,
+        kVsync, kCheckUpdates, kGoBack, kReportBug, kUpdateText, kPrompts,
         kMonitor, kPadTest, kAchievements, kHandheld, kAddDlc, kCheatGod, kCheatOneHit, kCheatAmmo, kCheatFocus, kHelp, kTabFirst,   // the sections, in order
         kMenuOpenSaves = 500, kMenuBackup, kMenuImportZip, kMenuImportFolder, kMenuClearShaders, kMenuFreeSpace,
 
@@ -407,14 +409,14 @@ namespace
         RedrawWindow(s_window, nullptr, nullptr, RDW_INVALIDATE | RDW_ALLCHILDREN | RDW_ERASE);
     }
 
-    // game/extracted above the launcher's folder (as DTRRecomp.exe looks for it).
+    // assets in the launcher's folder or one above it (as the game looks for it).
     fs::path FindGame()
     {
         std::error_code ec;
         for (fs::path dir = s_dir; !dir.empty(); dir = dir.parent_path())
         {
-            if (fs::exists(dir / "game" / "extracted" / "default.xex", ec))
-                return dir / "game" / "extracted";
+            if (fs::exists(dir / "assets" / "default.xex", ec))
+                return dir / "assets";
             if (dir == dir.parent_path())
                 break;
         }
@@ -431,16 +433,16 @@ namespace
     void UpdateStatus()
     {
         std::wstring text;
-        if (!fs::exists(s_dir / "DTRRecomp.exe"))
-            text = L"DTRRecomp.exe is missing - the launcher must be next to it.";
+        if (!fs::exists(s_dir / "DTRRetribution.exe"))
+            text = L"DTRRetribution.exe is missing - the launcher must be next to it.";
         else if (s_gameDir.empty())
-            text = L"Game files not found: put your extracted disc in game\\extracted (with default.xex).";
+            text = L"Game files not found: put your extracted disc in the assets folder (with default.xex).";
         else if (!s_padGuide.empty())
             text = s_padGuide;
         else
             text = L"Game files: " + s_gameDir.wstring();
         SetWindowTextW(Item(kStatus), text.c_str());
-        EnableWindow(Item(kPlay), fs::exists(s_dir / "DTRRecomp.exe") && !s_gameDir.empty());
+        EnableWindow(Item(kPlay), fs::exists(s_dir / "DTRRetribution.exe") && !s_gameDir.empty());
     }
 
     bool Checked(int id) { return SendMessageW(Item(id), BM_GETCHECK, 0, 0) == BST_CHECKED; }
@@ -487,14 +489,13 @@ namespace
         s_ini.Set("vibration", Checked(kVibration));
         s_ini.Set("stick_deadzone_left", Pos(kDeadLeft));
         s_ini.Set("stick_deadzone_right", Pos(kDeadRight));
-        s_ini.Set("shader_cache", Checked(kShaderCache));
         s_ini.Set("video_mode", Checked(kVideoMode));
         s_ini.Set("achievement_popups", Checked(kPopups));
         s_ini.Set("skip_intro", Checked(kSkipIntro));
         s_ini.Set("anisotropic_filtering", Checked(kAniso));
         s_ini.Set("save_backups", Checked(kSaveBackups));
         s_ini.Set("async_shaders", Checked(kAsyncShaders));
-        s_ini.Set("shader_preload", Checked(kShaderPreload));
+        s_ini.Set("renderer", Selected(kRenderer));
         {
             static const int kLanguageIds[] = { 0, 1, 4, 5, 6 };
             int pick = Selected(kLanguage);
@@ -508,13 +509,13 @@ namespace
     void Play()
     {
         SaveSettings();
-        std::wstring exe = (s_dir / "DTRRecomp.exe").wstring();
+        std::wstring exe = (s_dir / "DTRRetribution.exe").wstring();
         std::wstring cmd = L"\"" + exe + L"\"";
         STARTUPINFOW si{ sizeof(si) };
         PROCESS_INFORMATION pi{};
         if (!CreateProcessW(exe.c_str(), cmd.data(), nullptr, nullptr, FALSE, 0, nullptr, s_dir.c_str(), &si, &pi))
         {
-            MessageBoxW(s_window, L"Could not start DTRRecomp.exe.", L"Dead to Rights Retribution Launcher", MB_ICONERROR);
+            MessageBoxW(s_window, L"Could not start DTRRetribution.exe.", L"Dead to Rights Retribution Launcher", MB_ICONERROR);
             return;
         }
         CloseHandle(pi.hThread);
@@ -523,21 +524,9 @@ namespace
     }
 
     // ---- Saves: back up and import ----
-    // The saves are game\hdd\content\4E4D07F5\00000001 (Dead to Rights Retribution's save
-    // packages, e.g. PROFILE.PRF, each a folder plus a .name file), the
-    // achievements game\hdd\achievements.ini. Xenia keeps the same
-    // 4E4D07F5\00000001 folder under content\<profile id>.
-    fs::path SaveFolder() { return s_hddDir / L"content" / L"4E4D07F5" / L"00000001"; }
-
-    bool SameName(const fs::path& p, const wchar_t* name) { return _wcsicmp(p.filename().c_str(), name) == 0; }
-
-    // Dead to Rights Retribution's save folder: 4E4D07F5\00000001 with something in it.
-    bool IsSaveDir(const fs::path& dir)
-    {
-        std::error_code ec;
-        return SameName(dir, L"00000001") && SameName(dir.parent_path(), L"4E4D07F5") && fs::is_directory(dir, ec) &&
-               !fs::is_empty(dir, ec);
-    }
+    // (where each version keeps them, and how they are read: saves.h)
+    fs::path PlayerFolder() { return dtr::saves::PlayerFolder(s_hddDir); }
+    fs::path SaveFolder() { return dtr::saves::SaveFolder(s_hddDir); }
 
     // PowerShell's Compress-Archive / Expand-Archive, hidden; true when it worked.
     bool PowerShell(const std::wstring& script)
@@ -567,15 +556,14 @@ namespace
         return text;
     }
 
-    // Zips the saves (content folder) and achievements.ini to `zip`.
+    // Zips the saves and achievements to `zip`.
     bool BackupTo(const fs::path& zip)
     {
         std::error_code ec;
         std::vector<std::wstring> parts;
-        if (fs::exists(s_hddDir / L"content", ec))
-            parts.push_back(L"'" + (s_hddDir / L"content").wstring() + L"'");
-        if (fs::exists(s_hddDir / L"achievements.ini", ec))
-            parts.push_back(L"'" + (s_hddDir / L"achievements.ini").wstring() + L"'");
+        for (const fs::path& p : { PlayerFolder(), s_hddDir / L"achievements.bin" })
+            if (fs::exists(p, ec))
+                parts.push_back(L"'" + p.wstring() + L"'");
         if (parts.empty())
             return false;
         std::wstring list;
@@ -625,27 +613,6 @@ namespace
             MessageBoxW(s_window, L"Couldn't make the backup.", L"Dead to Rights Retribution Launcher", MB_ICONWARNING);
     }
 
-    // The folder holding the saves in `dir`: the parent of the first save folder
-    // found (our backups, Xenia's content folder), searched up to 8 levels down.
-    fs::path FindSaveFiles(const fs::path& dir)
-    {
-        std::error_code ec;
-        if (IsSaveDir(dir))
-            return dir;
-        for (fs::recursive_directory_iterator it(dir, fs::directory_options::skip_permission_denied, ec), end;
-             it != end; it.increment(ec))
-        {
-            if (it.depth() > 8)
-            {
-                it.disable_recursion_pending();
-                continue;
-            }
-            if (it->is_directory(ec) && IsSaveDir(it->path()))
-                return it->path();
-        }
-        return {};
-    }
-
     void ImportSaves(bool fromZip)
     {
         fs::path source;
@@ -671,7 +638,7 @@ namespace
             DWORD opts = 0;
             dlg->GetOptions(&opts);
             dlg->SetOptions(opts | FOS_PICKFOLDERS);
-            dlg->SetTitle(L"The folder with your Dead to Rights Retribution saves (a save folder, or one above it, e.g. Xenia's content folder)");
+            dlg->SetTitle(L"The folder with your Dead to Rights Retribution saves (a save folder, or one above it: the game\\hdd_tu1 folder of 0.2.1, or Xenia's content folder)");
             IShellItem* item = nullptr;
             if (SUCCEEDED(dlg->Show(s_window)) && SUCCEEDED(dlg->GetResult(&item)))
             {
@@ -704,7 +671,7 @@ namespace
             }
             from = temp;
         }
-        fs::path saves = FindSaveFiles(from);
+        fs::path saves = dtr::saves::Find(from);
         if (saves.empty())
         {
             fs::remove_all(temp, ec);
@@ -713,13 +680,18 @@ namespace
                         L"Dead to Rights Retribution Launcher", MB_ICONWARNING);
             return;
         }
-        // Our own backup also has achievements.ini at its top.
-        fs::path achievements = from / L"achievements.ini";
-        bool withAchievements = fromZip && fs::exists(achievements, ec);
+        // Our own backup also has achievements.bin at its top, the earlier version's achievements.ini, which
+        // is four folders above its saves in a game folder.
+        fs::path achievements;
+        for (const fs::path& p : { from / L"achievements.bin", from / L"achievements.ini",
+                                   saves.parent_path().parent_path().parent_path() / L"achievements.ini" })
+            if (achievements.empty() && fs::exists(p, ec))
+                achievements = p;
+        const bool withAchievements = !achievements.empty();
         if (MessageBoxW(s_window,
                         (L"Import the saves from\n" + saves.wstring() + L"?\n\nYour current saves" +
                          std::wstring(withAchievements ? L" and achievements" : L"") +
-                         L" are replaced. They're backed up first to game\\hdd\\save-backups. Close the game before "
+                         L" are replaced. They're backed up first to hdd\\save-backups. Close the game before "
                          L"importing.")
                             .c_str(),
                         L"Dead to Rights Retribution Launcher", MB_YESNO | MB_ICONQUESTION) != IDYES)
@@ -737,27 +709,19 @@ namespace
         fs::path target = SaveFolder();
         fs::remove_all(target, ec);
         fs::create_directories(target, ec);
-        fs::copy(saves, target, fs::copy_options::recursive | fs::copy_options::overwrite_existing, ec);
-        bool ok = !ec;
-        if (ok && withAchievements)
-            fs::copy_file(achievements, s_hddDir / L"achievements.ini", fs::copy_options::overwrite_existing, ec);
+        const bool ok = dtr::saves::CopySaves(saves, target) && (!withAchievements || dtr::saves::CopyAchievements(achievements, s_hddDir));
+        const bool dlc = ok && dtr::saves::CopyDlc(saves, s_hddDir);
         fs::remove_all(temp, ec);
-        MessageBoxW(s_window, ok ? L"Saves imported." : L"Some files couldn't be copied (is the game running?).",
+        MessageBoxW(s_window, ok ? dlc ? L"Saves and DLC imported." : L"Saves imported." : L"Some files couldn't be copied (is the game running?).",
                     L"Dead to Rights Retribution Launcher", ok ? MB_ICONINFORMATION : MB_ICONWARNING);
     }
 
     // ---- Free up space: what only building needed (launcher/maintenance.h) ----
+    fs::path OldRepo();   // below
+
     void FreeSpace()
     {
-        fs::path repo = s_dir.parent_path().parent_path();   // <repo>\build\runtime
-        std::error_code ec;
-        std::vector<dtr::maintenance::Part> parts;
-        if (fs::exists(repo / L".git", ec) || fs::exists(repo / L"CMakeLists.txt", ec))
-        {
-            parts.push_back(dtr::maintenance::Leftovers(repo));
-            parts.push_back(dtr::maintenance::Tools(repo));
-        }
-        parts.push_back(dtr::maintenance::Captures(s_dir));
+        std::vector<dtr::maintenance::Part> parts{ dtr::maintenance::Leftovers(s_dir), dtr::maintenance::OldVersion(OldRepo()) };
         uint64_t total = 0;
         std::wstring list;
         for (auto& p : parts)
@@ -796,11 +760,8 @@ namespace
     }
 
     // ---- DLC and the title update (extras.h) ----
-    void RunSetup(const std::wstring& arguments);
-    bool CanRunSetup();
-
-    // DLC packages are unpacked for the game to find when it starts. The title update
-    // is built into the game, so Setup rebuilds it with that.
+    // DLC packages are unpacked for the game to find when it starts. The title update goes beside the
+    // disc's files: the next start builds the game's code again with it.
     void AddDlc()
     {
         std::vector<wchar_t> buffer(32768, L'\0');
@@ -823,7 +784,31 @@ namespace
 
         SetCursor(LoadCursorW(nullptr, IDC_WAIT));
         std::wstring added, problems;
-        fs::path titleUpdate;
+        bool updated = false;
+        // Title updates often come in a zip: what is in it, unpacked to a folder of our own.
+        std::error_code ec;
+        std::vector<fs::path> unpacked;
+        for (size_t i = 0; i < files.size(); i++)
+        {
+            char head[4] = {};
+            std::ifstream(files[i], std::ios::binary).read(head, 4);
+            if (std::memcmp(head, "PK\3\4", 4))
+                continue;
+            wchar_t tmp[MAX_PATH];
+            GetTempPathW(MAX_PATH, tmp);
+            const fs::path to = fs::path(tmp) / (L"dtr-add-" + Stamp() + L"-" + std::to_wstring(i)), zip = to.wstring() + L".zip";
+            fs::remove_all(to, ec);
+            fs::copy_file(files[i], zip, fs::copy_options::overwrite_existing, ec);   // (any file name will do then)
+            if (PowerShell(L"Expand-Archive -Force -Path '" + zip.wstring() + L"' -DestinationPath '" + to.wstring() + L"'"))
+            {
+                unpacked.push_back(to);
+                files.erase(files.begin() + ptrdiff_t(i--));
+                for (fs::recursive_directory_iterator it(to, ec), end; it != end && !ec; it.increment(ec))
+                    if (it->is_regular_file(ec) && it->file_size(ec) > 0x1000)   // (not a readme)
+                        files.push_back(it->path());
+            }
+            fs::remove(zip, ec);
+        }
         for (const fs::path& path : files)
         {
             dtr::extras::File file = dtr::extras::Identify(path);
@@ -832,37 +817,28 @@ namespace
                 added += L"  \u2022 " + file.name + L"\n";
                 continue;
             }
-            if (file.kind == dtr::extras::Kind::TitleUpdate)
+            if (file.kind == dtr::extras::Kind::TitleUpdate && dtr::extras::AddTitleUpdate(file, s_gameDir))
             {
-#if GAME_DTR_TU1
-                file.why = L"the title update is already built into this game";
-#else
-                titleUpdate = path;
+                added += L"  \u2022 " + file.name + L"\n";
+                updated = true;
                 continue;
-#endif
             }
             problems += L"  \u2022 " + file.name + L": " + file.why + L"\n";
         }
+        for (const fs::path& p : unpacked)
+            fs::remove_all(p, ec);
         SetCursor(LoadCursorW(nullptr, IDC_ARROW));
         std::wstring text;
         if (!added.empty())
             text += L"Added:\n" + added + L"\nStart the game (or restart it) to use it.";
-#if !GAME_DTR_TU1
-        if (!added.empty() && titleUpdate.empty())
+        if (updated)
+            text += L" With the title update the game prepares itself once more, which takes a minute or a few.";
+        if (!added.empty() && !dtr::extras::HasTitleUpdate(s_gameDir))
             text += L"\n\nThe GAC Pack's two missions also need the game's title update: add your copy of it here too.";
-#endif
         if (!problems.empty())
             text += std::wstring(text.empty() ? L"" : L"\n\n") + L"Not added:\n" + problems;
         if (!text.empty())
             MessageBoxW(s_window, text.c_str(), L"Dead to Rights Retribution Launcher - DLC", added.empty() ? MB_ICONWARNING : MB_ICONINFORMATION);
-        if (!titleUpdate.empty() && CanRunSetup() &&
-            MessageBoxW(s_window,
-                        L"Rebuild the game with this title update?\n\nThe GAC Pack's missions (Assault on the 87th Precinct "
-                        L"and Riot Control) need it. The launcher closes, Setup checks the file, gets the latest version and "
-                        L"builds it (10-30 minutes), then the launcher opens again. Your saves, DLC and settings are copied "
-                        L"over, and the originals stay as they are. Close the game first.",
-                        L"Dead to Rights Retribution Launcher - Title update", MB_YESNO | MB_ICONQUESTION) == IDYES)
-            RunSetup(L" --extra \"" + titleUpdate.wstring() + L"\"");
     }
 
     void OpenSaves()
@@ -874,7 +850,7 @@ namespace
 
     void ClearShaders()
     {
-        fs::path dir = s_hddDir / "shaders";
+        fs::path dir = s_dir / "cache";
         std::error_code ec;
         if (!fs::exists(dir, ec))
         {
@@ -893,8 +869,10 @@ namespace
 
     // ---- Update check: the latest release on GitHub vs. this build ----
     constexpr UINT kUpdateResult = WM_APP + 1;   // lParam: new std::wstring*
+    constexpr UINT kUpdateProgress = WM_APP + 21, kUpdateDownloaded = WM_APP + 22, kBackProgress = WM_APP + 23, kBackDone = WM_APP + 24;
 
-    std::string HttpsGet(const wchar_t* host, const wchar_t* path)
+    std::string HttpsGet(const wchar_t* host, const wchar_t* path,
+                         const std::function<void(uint64_t, uint64_t)>& progress = {})
     {
         std::string body;
         HINTERNET session = WinHttpOpen(L"DTR-Launcher", WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, WINHTTP_NO_PROXY_NAME,
@@ -910,7 +888,8 @@ namespace
                                           0, 0) &&
             WinHttpReceiveResponse(request, nullptr))
         {
-            DWORD size = 0;
+            DWORD length = 0, lengthSize = sizeof(length), size = 0;
+            WinHttpQueryHeaders(request, WINHTTP_QUERY_CONTENT_LENGTH | WINHTTP_QUERY_FLAG_NUMBER, nullptr, &length, &lengthSize, nullptr);
             while (WinHttpQueryDataAvailable(request, &size) && size)
             {
                 std::string chunk(size, '\0');
@@ -918,6 +897,8 @@ namespace
                 if (!WinHttpReadData(request, chunk.data(), size, &read) || !read)
                     break;
                 body.append(chunk.data(), read);
+                if (progress)
+                    progress(body.size(), length);
             }
         }
         if (request)
@@ -952,64 +933,68 @@ namespace
 
     std::atomic<bool> s_updateAvailable{ false };
 
-    // Whether this folder is one Setup can update; says so if it isn't.
-    bool CanRunSetup()
+    // A release's file. Percentages go to the window, if there is one.
+    bool Download(const std::wstring& path, const fs::path& to)
     {
-        fs::path repo = s_dir.parent_path().parent_path();   // <repo>\build\runtime
-        fs::path setup = s_dir / L"DTRSetup.exe";
-        std::error_code ec;
-        if (!fs::exists(repo / L".git", ec) || !fs::exists(setup, ec))
-        {
-            MessageBoxW(s_window,
-                        L"This copy can't update itself (it isn't a built source folder with DTRSetup.exe). Download "
-                        L"DTRSetup.exe from the GitHub releases page and run it.",
-                        L"Dead to Rights Retribution Launcher", MB_ICONINFORMATION);
-            ShellExecuteW(s_window, L"open", L"https://github.com/zonehammer/DeadToRightsR-Recomp/releases/latest", nullptr,
-                          nullptr, SW_SHOWNORMAL);
+        bool whole = false;
+        const std::string body = HttpsGet(L"github.com", (L"/zonehammer/DeadToRightsR-Recomp/releases/" + path).c_str(),
+                                          [shown = -1, &whole](uint64_t done, uint64_t total) mutable {
+            whole = done == total;
+            const int percent = total ? int(done * 100 / total) : 0;
+            if (s_window && percent != shown)
+                PostMessageW(s_window, kUpdateProgress, WPARAM(shown = percent), 0);
+        });
+        if (body.size() < 0x10000 || body.compare(0, 2, "MZ") || !whole)
             return false;
-        }
-        return true;
+        std::ofstream out(to, std::ios::binary | std::ios::trunc);
+        out.write(body.data(), std::streamsize(body.size()));
+        out.close();
+        return bool(out);
+    }
+
+    bool DownloadSetup(const fs::path& to) { return Download(L"latest/download/DTRSetup.exe", to); }
+
+    fs::path DownloadedSetup()
+    {
+        wchar_t tmp[MAX_PATH];
+        GetTempPathW(MAX_PATH, tmp);
+        return fs::path(tmp) / L"DTRSetup-update.exe";
     }
 
     void UpdateNow()
     {
-        if (!CanRunSetup())
-            return;
         if (MessageBoxW(s_window,
-                        L"Update to the latest version?\n\nThe launcher closes, Setup downloads the new code and "
-                        L"rebuilds (a few minutes, longer if the tools have to be downloaded again), then the launcher "
-                        L"opens again. Your saves and settings stay. Close the game first.",
+                        L"Update to the latest version?\n\nThis needs a rebuild: the first start afterwards prepares the game for this PC again, "
+                        L"which takes a few minutes.\n\nThe new Setup is downloaded (about 110 MB) and puts the new version over "
+                        L"this one, then the launcher opens again. Your saves and settings stay. Close the game first.",
                         L"Dead to Rights Retribution Launcher", MB_YESNO | MB_ICONQUESTION) != IDYES)
             return;
-        RunSetup(L"");
+        SaveSettings();
+        EnableWindow(Item(kCheckUpdates), FALSE);
+        std::thread([] { PostMessageW(s_window, kUpdateDownloaded, DownloadSetup(DownloadedSetup()), 0); }).detach();
     }
 
-    // Setup (built with the launcher) updates the source to the latest release and
-    // rebuilds. It runs from a copy, since the build replaces the programs in this
-    // folder, and the launcher closes so its exe can be replaced.
-    void RunSetup(const std::wstring& arguments)
+    // Setup runs from the temporary folder and waits for this launcher to close.
+    void RunDownloadedSetup(bool downloaded)
     {
-        std::error_code ec;
-        const fs::path repo = s_dir.parent_path().parent_path(), setup = s_dir / L"DTRSetup.exe";
-        SaveSettings();
-        wchar_t tmp[MAX_PATH];
-        GetTempPathW(MAX_PATH, tmp);
-        fs::path copy = fs::path(tmp) / L"DTRSetup-update.exe";
-        fs::copy_file(setup, copy, fs::copy_options::overwrite_existing, ec);
-        std::wstring root = repo.parent_path().wstring();
-        if (root.ends_with(L'\\'))   // "H:\" would swallow the closing quote
-            root += L'\\';
-        std::wstring cmd = L"\"" + copy.wstring() + L"\" --update \"" + root + L"\" --repo \"" + repo.filename().wstring() + L"\"" + arguments;
+        std::wstring folder = s_dir.wstring();
+        if (folder.ends_with(L'\\'))   // "H:\" would swallow the closing quote
+            folder += L'\\';
+        std::wstring cmd = L"\"" + DownloadedSetup().wstring() + L"\" --update \"" + folder + L"\"";
         STARTUPINFOW si{ sizeof(si) };
         PROCESS_INFORMATION pi{};
-        if (ec || !CreateProcessW(nullptr, cmd.data(), nullptr, nullptr, FALSE, 0, nullptr, tmp, &si, &pi))
+        if (downloaded && CreateProcessW(nullptr, cmd.data(), nullptr, nullptr, FALSE, 0, nullptr,
+                                         DownloadedSetup().parent_path().c_str(), &si, &pi))
         {
-            MessageBoxW(s_window, L"Couldn't start Setup for the update.", L"Dead to Rights Retribution Launcher", MB_ICONWARNING);
+            CloseHandle(pi.hThread);
+            CloseHandle(pi.hProcess);
+            DestroyWindow(s_window);
             return;
         }
-        CloseHandle(pi.hThread);
-        CloseHandle(pi.hProcess);
-        DestroyWindow(s_window);
+        EnableWindow(Item(kCheckUpdates), TRUE);
+        SetWindowTextW(Item(kUpdateText), L"The download didn't work. Get DTRSetup.exe from the release page and run it on this folder.");
+        ShellExecuteW(s_window, L"open", L"https://github.com/zonehammer/DeadToRightsR-Recomp/releases/latest", nullptr, nullptr,
+                      SW_SHOWNORMAL);
     }
 
     void CheckForUpdates()
@@ -1037,7 +1022,7 @@ namespace
                 std::wstring wtag(tag.begin(), tag.end());
                 if (latest > mine)
                 {
-                    *text = L"Version " + wtag + L" is out: press Update now to get it (it rebuilds; 2-30 minutes).";
+                    *text = L"Version " + wtag + L" is out: press Update now to get it.";
                     s_updateAvailable = true;
                 }
                 else
@@ -1047,7 +1032,263 @@ namespace
         }).detach();
     }
 
-    // ---- Bug report: dtr.log, dtr.ini, xenia_gpu.log and system info in a zip ----
+    // ---- Back to version 0.2.1 ----
+    // Somebody who updated from it has it beside this one still (tools\build.py keeps its folder as
+    // old-0.2.1). Otherwise its own Setup builds it from this game's files, in a folder beside this one.
+    constexpr const wchar_t* kOldVersion = L"0.2.1";
+    constexpr const char* kOldSetupSha256 = "f0e7efefafd9681cc41cb22b81300b1971bfc774a7d16c97a040aca098a48af0";
+    HANDLE s_backJob = nullptr;   // 0.2.1's Setup and everything it starts
+    std::atomic<bool> s_goingBack{ false };
+
+    // The source folder this copy was installed into by an update from 0.2.1; empty for a Setup install.
+    fs::path OldRepo()
+    {
+        std::error_code ec;
+        const fs::path repo = s_dir.parent_path().parent_path();
+        return fs::exists(repo / L"tools" / L"build.py", ec) && fs::exists(repo / L".git", ec) ? repo : fs::path();
+    }
+
+    // Where 0.2.1 gets built when there is none.
+    fs::path OldRoot()
+    {
+        const fs::path repo = OldRepo();
+        return (repo.empty() ? s_dir.parent_path() : repo.parent_path()) / (std::wstring(L"DTR-") + kOldVersion);
+    }
+
+    fs::path OldLauncher()
+    {
+        std::error_code ec;
+        const fs::path repo = OldRepo(), built = OldRoot() / L"dtr-recomp";
+        std::vector<fs::path> places;
+        if (!repo.empty())
+            for (const wchar_t* name : { L"old-0.2.1-tu1", L"old-0.2.1" })
+                places.push_back(repo / name);
+        for (const wchar_t* name : { L"build-tu1", L"build" })
+            places.push_back(built / name);
+        for (const fs::path& p : places)
+            if (fs::exists(p / L"runtime" / L"DTRLauncher.exe", ec) && fs::exists(p / L"runtime" / L"DTRRecomp.exe", ec))
+                return p / L"runtime" / L"DTRLauncher.exe";
+        return {};
+    }
+
+    // The saves folder that launcher's game uses: the title update's build keeps its own.
+    fs::path OldHdd(const fs::path& launcher)
+    {
+        const fs::path build = launcher.parent_path().parent_path();
+        return build.parent_path() / L"game" / (build.filename().wstring().ends_with(L"-tu1") ? L"hdd_tu1" : L"hdd");
+    }
+
+    std::string Sha256(const fs::path& file)
+    {
+        std::ifstream in(file, std::ios::binary);
+        std::string data((std::istreambuf_iterator<char>(in)), {}), out;
+        UCHAR hash[32];
+        if (BCryptHash(BCRYPT_SHA256_ALG_HANDLE, nullptr, 0, PUCHAR(data.data()), ULONG(data.size()), hash, sizeof hash))
+            return {};
+        char hex[3];
+        for (UCHAR b : hash)
+            out += (std::snprintf(hex, 3, "%02x", b), hex);
+        return out;
+    }
+
+    void Tell(const std::wstring& text) { if (s_window) PostMessageW(s_window, kBackProgress, 0, LPARAM(new std::wstring(text))); }
+
+    // The title update built into this version, unpacked to `to`: its default.xexp is what 0.2.1 needs of it.
+    // Empty for the disc's version.
+    fs::path UnpackTitleUpdate(const fs::path& to)
+    {
+        std::error_code ec;
+        for (fs::directory_iterator it(s_gameDir, ec), end; it != end && !ec; it.increment(ec))
+            if (it->path().filename().wstring().rfind(L"TU_", 0) == 0)
+            {
+                fs::remove_all(to, ec);
+                dtr::stfs::Reader package(it->path());
+                if (package.Ok() && package.ExtractTo(to) && fs::exists(to / L"default.xexp", ec))
+                    return to / L"default.xexp";
+                break;
+            }
+        return {};
+    }
+
+    // 0.2.1's Setup, without a window; its progress lines go to this one. Empty, or what went wrong. Without a window it
+    // doesn't look at --extra, but builds with the title update that is in the source folder: that goes there
+    // as soon as the source does.
+    std::wstring RunOldSetup(const fs::path& setup, const fs::path& xexp);
+
+    std::wstring BuildOld()
+    {
+        std::error_code ec;
+        wchar_t tmp[MAX_PATH];
+        GetTempPathW(MAX_PATH, tmp);
+        fs::path setup = fs::path(tmp) / L"DTRSetup-0.2.1.exe";
+        if (!fs::exists(setup, ec) || Sha256(setup) != kOldSetupSha256)
+        {
+            Tell(L"Downloading version 0.2.1's Setup");
+            if (!Download(L"download/v0.2.1/DTRSetup.exe", setup) || Sha256(setup) != kOldSetupSha256)
+                return L"Version 0.2.1's Setup couldn't be downloaded. Are you online?";
+        }
+        const fs::path root = OldRoot();
+        fs::create_directories(root, ec);
+        if (!fs::is_directory(root, ec))
+            return L"The folder " + root.wstring() + L" can't be made.";
+        const fs::path unpacked = root / L"title-update", xexp = UnpackTitleUpdate(unpacked);
+        const auto built = [&] { return fs::exists(root / L"dtr-recomp" / (xexp.empty() ? L"build" : L"build-tu1") / L"runtime" / L"DTRRecomp.exe", ec); };
+        std::wstring why = RunOldSetup(setup, xexp);
+        if (why.empty() && !built())   // the title update came too late for that run
+            why = RunOldSetup(setup, xexp);
+        fs::remove_all(unpacked, ec);
+        return !why.empty() || (built() && !OldLauncher().empty()) ? why
+               : L"Version 0.2.1 couldn't be built. " + (root / L"setup.log").wstring() + L" says why.";
+    }
+
+    std::wstring RunOldSetup(const fs::path& setup, const fs::path& xexp)
+    {
+        std::error_code ec;
+        const fs::path root = OldRoot(), repo = root / L"dtr-recomp";
+        std::wstring cmd = L"\"" + setup.wstring() + L"\" --prepare \"--game=" + s_gameDir.wstring() + L"\" --out \"" + root.wstring() + L"\"";
+        SECURITY_ATTRIBUTES sa{ sizeof(sa), nullptr, TRUE };
+        HANDLE readPipe, writePipe;
+        if (!CreatePipe(&readPipe, &writePipe, &sa, 0))
+            return L"Setup couldn't be started.";
+        SetHandleInformation(readPipe, HANDLE_FLAG_INHERIT, 0);
+        STARTUPINFOW si{ sizeof(si) };
+        si.dwFlags = STARTF_USESTDHANDLES;
+        si.hStdOutput = si.hStdError = writePipe;
+        PROCESS_INFORMATION pi{};
+        const BOOL started = CreateProcessW(nullptr, cmd.data(), nullptr, nullptr, TRUE, CREATE_SUSPENDED, nullptr, root.c_str(), &si, &pi);
+        CloseHandle(writePipe);
+        if (!started)
+        {
+            CloseHandle(readPipe);
+            return L"Setup couldn't be started.";
+        }
+        AssignProcessToJobObject(s_backJob, pi.hProcess);
+        ResumeThread(pi.hThread);
+        std::atomic<bool> running{ true };
+        std::thread put([&] {
+            std::error_code e;
+            const fs::path to = repo / L"game" / L"title_update" / L"default.xexp", part = to.wstring() + L".part";
+            while (running && !xexp.empty() && !fs::exists(to, e))
+            {
+                if (fs::exists(repo / L"tools" / L"title_update.py", e))
+                {
+                    fs::create_directories(to.parent_path(), e);
+                    fs::copy_file(xexp, part, fs::copy_options::overwrite_existing, e);
+                    fs::rename(part, to, e);
+                }
+                Sleep(50);
+            }
+        });
+        std::string pending, last;
+        char buf[4096];
+        for (DWORD n; ReadFile(readPipe, buf, sizeof buf, &n, nullptr) && n;)
+        {
+            pending.append(buf, n);
+            for (size_t p; (p = pending.find('\n')) != std::string::npos; pending.erase(0, p + 1))
+            {
+                last = pending.substr(0, p);
+                double part = 0;
+                int used = 0;
+                if (std::sscanf(last.c_str(), "progress %lf %n", &part, &used) == 1 && used)
+                    Tell(L"Rebuilding version 0.2.1: " + std::to_wstring(int(part * 100)) + L"%. " + Wide(Ini::Trim(last.substr(size_t(used)))));
+            }
+        }
+        WaitForSingleObject(pi.hProcess, INFINITE);
+        running = false;
+        put.join();
+        DWORD code = 1;
+        GetExitCodeProcess(pi.hProcess, &code);
+        CloseHandle(pi.hThread);
+        CloseHandle(pi.hProcess);
+        CloseHandle(readPipe);
+        if (code)
+            return L"Version 0.2.1 couldn't be built. " + (root / L"setup.log").wstring() + L" says why.";
+        return {};
+    }
+
+    // Everything but the questions. The settings only go to a 0.2.1 that has none of its own.
+    std::wstring GoBack()
+    {
+        std::error_code ec;
+        if (OldLauncher().empty())
+            if (const std::wstring why = BuildOld(); !why.empty())
+                return why;
+        const fs::path old = OldLauncher(), ini = old.parent_path() / L"dtr.ini";
+        if (!fs::exists(ini, ec))
+            fs::copy_file(s_iniPath, ini, ec);
+        if (dtr::saves::ToOld(s_hddDir, OldHdd(old), Stamp()) == dtr::saves::Carried::Failed)
+            return L"Your saves couldn't be copied to version 0.2.1. Is the game running? Nothing was lost: they are still in this version.";
+        return {};
+    }
+
+    void PointShortcut(const fs::path& target)
+    {
+        wchar_t desktop[MAX_PATH];
+        std::error_code ec;
+        if (FAILED(SHGetFolderPathW(nullptr, CSIDL_DESKTOPDIRECTORY, nullptr, 0, desktop)))
+            return;
+        const fs::path shortcut = fs::path(desktop) / L"Dead to Rights Retribution Recompiled.lnk";
+        IShellLinkW* link = nullptr;
+        if (!fs::exists(shortcut, ec) ||
+            FAILED(CoCreateInstance(CLSID_ShellLink, nullptr, CLSCTX_INPROC_SERVER, IID_IShellLinkW, reinterpret_cast<void**>(&link))))
+            return;
+        link->SetPath(target.c_str());
+        link->SetWorkingDirectory(target.parent_path().c_str());
+        link->SetDescription(L"Dead to Rights Retribution Recompiled");
+        IPersistFile* file = nullptr;
+        if (SUCCEEDED(link->QueryInterface(IID_IPersistFile, reinterpret_cast<void**>(&file))))
+        {
+            file->Save(shortcut.c_str(), TRUE);
+            file->Release();
+        }
+        link->Release();
+    }
+
+    void AskGoBack()
+    {
+        const wchar_t* title = L"Dead to Rights Retribution Launcher";
+        if (s_goingBack)
+            return;
+        if (s_gameDir.empty())
+        {
+            MessageBoxW(s_window, L"The game's files aren't here, so version 0.2.1 can't be made from them.", title, MB_ICONWARNING);
+            return;
+        }
+        const bool kept = !OldLauncher().empty();
+        const std::wstring text =
+            std::wstring(L"Go back to version 0.2.1?\n\n") +
+            (kept ? L"Version 0.2.1 is still on this PC, so this time it starts right away. Coming back here with its Update button "
+                    L"needs a rebuild, which takes a few minutes."
+                  : L"This needs a rebuild. Version 0.2.1 is built on this PC from your game's files: 10 to 30 minutes, longer if the "
+                    L"build tools have to be downloaded, and about 15 GB of space. Keep this window open until it is done.") +
+            L"\n\nYour saves, achievements and DLC come along, and this version stays installed. Close the game first.";
+        if (MessageBoxW(s_window, text.c_str(), title, MB_YESNO | MB_ICONWARNING | MB_DEFBUTTON2) != IDYES)
+            return;
+        SaveSettings();
+        s_goingBack = true;
+        EnableWindow(Item(kGoBack), FALSE);
+        EnableWindow(Item(kCheckUpdates), FALSE);
+        std::thread([] { PostMessageW(s_window, kBackDone, 0, LPARAM(new std::wstring(GoBack()))); }).detach();
+    }
+
+    void WentBack(const std::wstring& why)
+    {
+        s_goingBack = false;
+        EnableWindow(Item(kGoBack), TRUE);
+        EnableWindow(Item(kCheckUpdates), TRUE);
+        SetWindowTextW(Item(kUpdateText), L"");
+        if (!why.empty())
+        {
+            MessageBoxW(s_window, why.c_str(), L"Dead to Rights Retribution Launcher", MB_ICONWARNING);
+            return;
+        }
+        const fs::path old = OldLauncher();
+        PointShortcut(old);
+        ShellExecuteW(s_window, L"open", old.c_str(), nullptr, old.parent_path().c_str(), SW_SHOWNORMAL);
+        DestroyWindow(s_window);
+    }
+
+    // ---- Bug report: the log, dtr.ini and system info in a zip ----
     std::wstring RegString(const wchar_t* key, const wchar_t* value)
     {
         wchar_t buf[256] = {};
@@ -1063,9 +1304,9 @@ namespace
         fs::path dir = s_dir / L"bug-report";
         fs::remove_all(dir, ec);
         fs::create_directories(dir, ec);
-        for (const wchar_t* name : { L"dtr.log", L"dtr.ini", L"xenia_gpu.log", L"profile.txt" })
+        for (const wchar_t* name : { L"logs\\DTRRetribution.log", L"dtr.ini" })
             if (fs::exists(s_dir / name, ec))
-                fs::copy_file(s_dir / name, dir / name, fs::copy_options::overwrite_existing, ec);
+                fs::copy_file(s_dir / name, dir / fs::path(name).filename(), fs::copy_options::overwrite_existing, ec);
         {
             std::wofstream info(dir / L"system.txt");
             info << L"Dead to Rights Retribution Recomp " << std::wstring(DTR_VERSION, DTR_VERSION + std::strlen(DTR_VERSION)) << L"\n";
@@ -1420,6 +1661,7 @@ namespace
                     pick = i;
             Combo(kLanguage, L"Language", { L"Automatic (Windows)", L"English", L"Français", L"Español", L"Italiano" }, pick,
                   L"Text in the menus and subtitles.");
+            dtr::ui::Data(Item(kLanguage))->wraps = false;   // one stray Left on the first row made the game Italian
         }
         Combo(kPrompts, L"Button prompts", { L"Automatic", L"A B X Y", L"PlayStation", L"Keyboard / mouse" }, clampIni("button_prompts", 0, 0, 3),
               L"The buttons shown in the game, its tutorials and the F1 menu. Automatic follows what you play with.");
@@ -1427,8 +1669,8 @@ namespace
         Check(kSkipIntro, L"Skip the startup logos", ini.Get("skip_intro", 1) != 0, L"Straight to the title screen once the game has loaded.");
         Check(kPopups, L"Achievement pop-ups", ini.Get("achievement_popups", 1) != 0, L"Shows a pop-up when you unlock an achievement.");
         Check(kSaveBackups, L"Back up saves at start", ini.Get("save_backups", 1) != 0,
-              L"Each start copies the saves and achievements to game\\hdd\\save-backups; the last 10 are kept.");
-        Button(kSaves, L"Saves", L"Manage", L"Open the saves folder, back your saves up, or import them from a backup, Xenia or another PC.");
+              L"Each start copies the saves and achievements to hdd\\save-backups; the last 10 are kept.");
+        Button(kSaves, L"Saves", L"Manage", L"Open the saves folder, back your saves up, or import them from a backup, version 0.2.1, Xenia or another PC.");
         Button(kClearShaders, L"Clean up", L"Choose", L"Free up disk space, or clear the shader cache.");
         Button(kAddDlc, L"DLC and title update", L"Add", L"Your own DLC packages and title update. The GAC Pack's missions need the title update.");
 
@@ -1490,10 +1732,10 @@ namespace
         }
         SendMessageW(fpsCombo, CB_SETCURSEL, WPARAM(fpsIndex), 0);
         Check(kVideoMode, L"Videos at 30 FPS", ini.Get("video_mode", 0) != 0, L"Only while a full-screen video plays. Avoids flicker.");
-        Check(kShaderCache, L"Shader cache", ini.Get("shader_cache", 1) != 0, L"Keeps shaders between runs: less stutter after the first time.");
         Check(kAsyncShaders, L"Don't wait for shaders", ini.Get("async_shaders", 1) != 0,
               L"Less stutter the first time something is drawn; an object may appear a moment late instead.");
-        Check(kShaderPreload, L"Build shaders first", ini.Get("shader_preload", 0) != 0, L"Builds all cached shaders before the game starts. Slower to start, smoother to play.");
+        Combo(kRenderer, L"Renderer", { L"Automatic", L"Direct3D 12", L"Vulkan", L"Direct3D 11" }, clampIni("renderer", 0, 0, 3),
+              L"How the picture is drawn. Automatic suits most PCs; try another if something looks wrong.");
 
         AddSection(L"Controls", L"Controller, mouse and keyboard.");
         Check(kVibration, L"Vibration", ini.Get("vibration", 1) != 0, L"Controller rumble.");
@@ -1516,12 +1758,13 @@ namespace
 
         AddSection(L"Help", L"Updates, bug reports and your achievements.");
         Button(kCheckUpdates, L"Updates", L"Check", L"Looks for a new release on GitHub.");
+        Button(kGoBack, L"Go back to version 0.2.1", L"Go back", L"The version before this one. Needs a rebuild; your saves come along.");
         Button(kReportBug, L"Report a bug", L"Open", L"Gathers the logs and opens the bug report page.");
         Button(kAchievements, L"Achievements", L"Show", L"What you have unlocked so far.");
 
         dtr::ui::Make(s_window, Kind::Help, kHelp, L"", dtr::ui::kHelpX, dtr::ui::kHelpY, dtr::ui::kHelpW, dtr::ui::kHelpH);
         dtr::ui::Make(s_window, Kind::Foot, kHandheld, L"Handheld preset", 60, 960, 330, 66,
-                      L"For handheld PCs (Ryzen Z1 Extreme and similar): 720p upscaled with AMD FSR, FXAA, 40 FPS, V-Sync on, shaders built before play.");
+                      L"For handheld PCs (Ryzen Z1 Extreme and similar): 720p upscaled with AMD FSR, FXAA, 40 FPS, V-Sync on.");
         dtr::ui::Make(s_window, Kind::Note, kUpdateText, L"", 560, 972, 900, 34);
         dtr::ui::Make(s_window, Kind::Note, kStatus, L"", 560, 1008, 900, 34);
         dtr::ui::Make(s_window, Kind::Play, kPlay, L"Play", 1500, 956, 360, 100, L"Saves your settings and starts Dead to Rights Retribution.");
@@ -1580,13 +1823,10 @@ namespace
                     if (s_fpsValues[i] == 40)
                         SendMessageW(Item(kFps), CB_SETCURSEL, WPARAM(i), 0);
                 SendMessageW(Item(kAsyncShaders), BM_SETCHECK, BST_CHECKED, 0);
-                SendMessageW(Item(kShaderPreload), BM_SETCHECK, BST_CHECKED, 0);
-                SendMessageW(Item(kShaderCache), BM_SETCHECK, BST_CHECKED, 0);
                 SendMessageW(Item(kVsync), BM_SETCHECK, BST_CHECKED, 0);   // even frame pacing on 120 Hz screens
-                s_ini.Set("gpu_wait", 1);
                 SaveSettings();
                 MessageBoxW(s_window, L"Handheld settings applied: 720p upscaled with AMD FSR, FXAA, 40 FPS, V-Sync on "
-                                                  L"(even frame pacing on 120 Hz screens), shaders built before play.",
+                                                  L"(even frame pacing on 120 Hz screens).",
                             L"Handheld preset", MB_OK | MB_ICONINFORMATION);
                 return 0;
             case kSaves:
@@ -1594,7 +1834,7 @@ namespace
                                              { 0, nullptr },
                                              { kMenuBackup, L"Back up saves and achievements..." },
                                              { kMenuImportZip, L"Import saves from a backup (.zip)..." },
-                                             { kMenuImportFolder, L"Import saves from a folder (Xenia, another PC)..." } }))
+                                             { kMenuImportFolder, L"Import saves from a folder (0.2.1, Xenia, another PC)..." } }))
                 {
                 case kMenuOpenSaves: OpenSaves(); break;
                 case kMenuBackup: BackupSaves(); break;
@@ -1613,6 +1853,7 @@ namespace
             case kAddDlc: AddDlc(); return 0;
             case kKeyboard: OpenKeys(); return 0;
             case kCheckUpdates: CheckForUpdates(); return 0;
+            case kGoBack: AskGoBack(); return 0;
             case kReportBug: ReportBug(); return 0;
             case kPadTest: OpenPadTest(); return 0;
             case kAchievements: OpenAchievements(); return 0;
@@ -1634,6 +1875,22 @@ namespace
             EndPaint(hwnd, &ps);
             return 0;
         }
+        case kUpdateProgress:
+            SetWindowTextW(Item(kUpdateText), (L"Downloading: " + std::to_wstring(wp) + L"%").c_str());
+            return 0;
+        case kBackProgress:
+        case kBackDone:
+        {
+            std::unique_ptr<std::wstring> text(reinterpret_cast<std::wstring*>(lp));
+            if (msg == kBackDone)
+                WentBack(*text);
+            else
+                SetWindowTextW(Item(kUpdateText), text->c_str());
+            return 0;
+        }
+        case kUpdateDownloaded:
+            RunDownloadedSetup(wp != 0);
+            return 0;
         case kUpdateResult:
         {
             std::unique_ptr<std::wstring> text(reinterpret_cast<std::wstring*>(lp));
@@ -1647,6 +1904,10 @@ namespace
             return 0;
         }
         case WM_CLOSE:
+            if (s_goingBack && MessageBoxW(hwnd, L"Version 0.2.1 is still being built. Stop it?", L"Dead to Rights Retribution Launcher",
+                                           MB_YESNO | MB_ICONQUESTION) != IDYES)
+                return 0;
+            TerminateJobObject(s_backJob, 1);
             SaveSettings();   // keep changes even without playing
             DestroyWindow(hwnd);
             return 0;
@@ -1663,6 +1924,10 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show)
     SetProcessDPIAware();
     INITCOMMONCONTROLSEX icc{ sizeof(icc), ICC_STANDARD_CLASSES | ICC_BAR_CLASSES | ICC_LISTVIEW_CLASSES };
     InitCommonControlsEx(&icc);
+    s_backJob = CreateJobObjectW(nullptr, nullptr);
+    JOBOBJECT_EXTENDED_LIMIT_INFORMATION limits{};
+    limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+    SetInformationJobObject(s_backJob, JobObjectExtendedLimitInformation, &limits, sizeof limits);
 
     wchar_t self[MAX_PATH];
     GetModuleFileNameW(nullptr, self, MAX_PATH);
@@ -1670,8 +1935,42 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show)
     s_iniPath = s_dir / "dtr.ini";
     s_gameDir = FindGame();
     dtr::gameart::Disc() = s_gameDir;   // the game's own letters
-    const char* hdd = GAME_DTR_TU1 ? "hdd_tu1" : "hdd";   // the title update build keeps its own (main.cpp)
-    s_hddDir = s_gameDir.empty() ? s_dir / "game" / hdd : s_gameDir.parent_path() / hdd;
+    s_hddDir = s_dir / "hdd";
+    // --bring <folder of another version, or a DLC / title update file>: copied here without asking, for tests and
+    // for putting a new copy together. Never over saves that are already here.
+    {
+        int argc = 0;
+        wchar_t** argv = CommandLineToArgvW(GetCommandLineW(), &argc);
+        if (argv && argc == 3 && !wcscmp(argv[1], L"--get-setup"))   // (tests the update's download)
+            return DownloadSetup(argv[2]) ? 0 : 1;
+        if (argv && argc == 2 && !wcscmp(argv[1], L"--go-back"))   // (tests it, without questions)
+        {
+            const std::wstring why = GoBack();
+            std::ofstream(s_dir / L"go-back.log") << fs::path(why.empty() ? OldLauncher().wstring() : why).string() << "\n";
+            return why.empty() ? 0 : 1;
+        }
+        if (argv && argc == 3 && !wcscmp(argv[1], L"--bring"))
+        {
+            const fs::path from = argv[2];
+            std::error_code ec;
+            bool ok = false;
+            if (fs::is_directory(from, ec))
+            {
+                const fs::path saves = dtr::saves::Find(from), ini = from / L"achievements.ini";
+                ok = !saves.empty() && !HaveSaves() && (fs::create_directories(SaveFolder(), ec), dtr::saves::CopySaves(saves, SaveFolder())) &&
+                     (!fs::exists(ini, ec) || dtr::saves::CopyAchievements(ini, s_hddDir));
+                if (ok)
+                    dtr::saves::CopyDlc(saves, s_hddDir);
+            }
+            else
+            {
+                dtr::extras::File file = dtr::extras::Identify(from);
+                ok = file.kind == dtr::extras::Kind::Dlc ? dtr::extras::AddDlc(file, s_hddDir)
+                     : file.kind == dtr::extras::Kind::TitleUpdate && dtr::extras::AddTitleUpdate(file, s_gameDir);
+            }
+            return ok ? 0 : 1;
+        }
+    }
     // First start (no dtr.ini yet): resolution and anti-aliasing to suit the
     // graphics card, rather than the same for every PC.
     std::wstring firstStartNote;

@@ -1,262 +1,111 @@
-cmake_minimum_required(VERSION 3.20)
-project(DTRRecomp C CXX)
+# One Xbox 360 game, statically recompiled
 
-# A first configure that fails (no compiler found yet, say) leaves empty Release
-# flags in the cache, and every later configure keeps them: the whole runtime
-# and the GPU emulator were then built without optimisation, several times
-# slower. Put the usual flags back whenever they are missing.
-foreach(_lang C CXX)
-    if(CMAKE_${_lang}_COMPILER_FRONTEND_VARIANT STREQUAL "MSVC")
-        set(_rel "/O2 /Ob2 /DNDEBUG")
-        set(_rwd "/Zi /O2 /Ob1 /DNDEBUG")
-    else()
-        set(_rel "-O3 -DNDEBUG")
-        set(_rwd "-O2 -g -DNDEBUG")
-    endif()
-    if(NOT CMAKE_${_lang}_FLAGS_RELEASE MATCHES "[-/]O")
-        set(CMAKE_${_lang}_FLAGS_RELEASE "${_rel}" CACHE STRING "" FORCE)
-    endif()
-    if(NOT CMAKE_${_lang}_FLAGS_RELWITHDEBINFO MATCHES "[-/]O")
-        set(CMAKE_${_lang}_FLAGS_RELWITHDEBINFO "${_rwd}" CACHE STRING "" FORCE)
-    endif()
-endforeach()
+cmake_minimum_required(VERSION 3.25)
+project(game LANGUAGES C CXX)
 
-# Release version (VERSION file) plus the git commit, e.g. "0.1.0 (f421997)".
-file(READ ${CMAKE_CURRENT_SOURCE_DIR}/VERSION DTR_VERSION)
-string(STRIP "${DTR_VERSION}" DTR_VERSION)
-find_package(Git QUIET)
-set(DTR_COMMIT "")
-if(GIT_FOUND)
-    execute_process(COMMAND ${GIT_EXECUTABLE} rev-parse --short HEAD
-                    WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
-                    OUTPUT_VARIABLE DTR_COMMIT OUTPUT_STRIP_TRAILING_WHITESPACE ERROR_QUIET)
-endif()
-set(DTR_VERSION_STRING "${DTR_VERSION}")
-if(DTR_COMMIT)
-    set(DTR_VERSION_STRING "${DTR_VERSION} (${DTR_COMMIT})")
-endif()
-# A generated header (only the files that show the version include it, so a new
-# commit doesn't rebuild everything).
-file(WRITE ${CMAKE_BINARY_DIR}/dtr_version.h.tmp "#pragma once\n#define DTR_VERSION \"${DTR_VERSION_STRING}\"\n#define DTR_VERSION_SHOWN \"${DTR_VERSION}\"\n")
-configure_file(${CMAKE_BINARY_DIR}/dtr_version.h.tmp ${CMAKE_BINARY_DIR}/generated_include/dtr_version.h COPYONLY)
-set(DTR_VERSION_INCLUDE ${CMAKE_BINARY_DIR}/generated_include)
-# The same version as numbers, for the exes' version-info block (launcher/versioninfo.rc).
-string(REGEX MATCHALL "[0-9]+" DTR_VERSION_PARTS "${DTR_VERSION}")
-list(APPEND DTR_VERSION_PARTS 0 0 0)
-list(GET DTR_VERSION_PARTS 0 DTR_VER_MAJOR)
-list(GET DTR_VERSION_PARTS 1 DTR_VER_MINOR)
-list(GET DTR_VERSION_PARTS 2 DTR_VER_PATCH)
-file(WRITE ${CMAKE_BINARY_DIR}/dtr_version_rc.h.tmp
-     "#pragma once\n#define DTR_VER_MAJOR ${DTR_VER_MAJOR}\n#define DTR_VER_MINOR ${DTR_VER_MINOR}\n"
-     "#define DTR_VER_PATCH ${DTR_VER_PATCH}\n#define DTR_VER_STRING \"${DTR_VERSION}\"\n")
-configure_file(${CMAKE_BINARY_DIR}/dtr_version_rc.h.tmp ${CMAKE_BINARY_DIR}/generated_include/dtr_version_rc.h COPYONLY)
-# Re-run configure when the version or the checked-out commit changes.
-set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/VERSION)
-if(EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/.git/HEAD)
-    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/.git/HEAD)
-    file(READ ${CMAKE_CURRENT_SOURCE_DIR}/.git/HEAD DTR_GIT_HEAD)
-    if(DTR_GIT_HEAD MATCHES "^ref: (.*)\n?$")
-        string(STRIP "${CMAKE_MATCH_1}" DTR_GIT_REF)
-        if(EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/.git/${DTR_GIT_REF})
-            set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/.git/${DTR_GIT_REF})
-        endif()
-    endif()
-endif()
-message(STATUS "Dead to Rights Retribution Recomp ${DTR_VERSION_STRING}")
-
-# The generated code relies on GNU extensions (weak/alias attributes, __int128,
-# __builtin_*), so the whole project is built with Clang. On Windows that means
-# clang-cl from Visual Studio's "C++ Clang tools for Windows" component.
-if(NOT CMAKE_CXX_COMPILER_ID MATCHES "Clang")
-    message(FATAL_ERROR
-        "Dead to Rights Retribution Recomp must be built with Clang.\n"
-        "Windows: install Visual Studio 2022 with 'C++ Clang tools for Windows', then configure with\n"
-        "  cmake -B build -G Ninja -DCMAKE_C_COMPILER=clang-cl -DCMAKE_CXX_COMPILER=clang-cl -DCMAKE_BUILD_TYPE=Release")
-endif()
-
-# Newer Visual Studio STL versions refuse a slightly older clang-cl
-# (STL1000); the STL works with it.
-if(MSVC)
-    add_compile_definitions(_ALLOW_COMPILER_AND_STL_VERSION_MISMATCH)
-endif()
+# the C and C++ runtimes inside the programs: nothing to install beside them
+set(CMAKE_MSVC_RUNTIME_LIBRARY MultiThreaded)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
-set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
-set(BUILD_SHARED_LIBS OFF)
 
-set(DTR_ROOT ${CMAKE_CURRENT_SOURCE_DIR})
-set(XR_DIR ${DTR_ROOT}/thirdparty/XenonRecomp)
-set(DTR_GENERATED_DIR ${DTR_ROOT}/generated/ppc)
-set(DTR_RECOMP_CONFIG DTR_config.toml)
-# The game with Title Update #1 applied (for the GAC Pack's missions), in a build folder
-# of its own next to the disc version's: tools/build.py --title-update.
-option(DTR_TU1 "Build the game with Title Update #1 applied" OFF)
-if(DTR_TU1)
-    set(DTR_GENERATED_DIR ${DTR_ROOT}/generated/ppc_tu1)
-    set(DTR_RECOMP_CONFIG DTR_TU1_config.toml)
-endif()
-
-# CI: build and link the whole runtime against a tiny stand-in for the generated
-# code (ci/stub_ppc), so Windows builds can be checked without any game files.
-option(DTR_CI_STUB "Build against ci/stub_ppc instead of generated/ppc (no game files needed)" OFF)
-if(DTR_CI_STUB)
-    set(DTR_GENERATED_DIR ${DTR_ROOT}/ci/stub_ppc)
-endif()
-
-# MinGW (llvm-mingw, MSYS2 clang64): link the C++ runtime statically so the
-# executables run without extra DLLs next to them.
-if(MINGW)
-    add_link_options(-static)
-    # The fmt bundled with XenonRecomp uses malloc/free without including
-    # <cstdlib>; libc++ (llvm-mingw) doesn't provide them transitively.
-    add_compile_options("$<$<COMPILE_LANGUAGE:CXX>:SHELL:-include cstdlib>")
-endif()
-
-# ---------------------------------------------------------------------------
-# XenonRecomp (submodule) + the WET patch set
-# ---------------------------------------------------------------------------
-if(NOT EXISTS ${XR_DIR}/CMakeLists.txt OR NOT EXISTS ${XR_DIR}/thirdparty/simde/x86/sse.h)
-    message(FATAL_ERROR "XenonRecomp submodule missing. Run:\n  git submodule update --init --recursive")
-endif()
-
-find_package(Git REQUIRED)
-# Applies patches/<patch> to a submodule once (re-applies from a clean checkout
-# when the patch set changes).
-function(dtr_apply_patch dir patch)
-    set(file ${DTR_ROOT}/patches/${patch})
-    execute_process(
-        COMMAND ${GIT_EXECUTABLE} apply --reverse --check ${file}
-        WORKING_DIRECTORY ${dir} RESULT_VARIABLE present OUTPUT_QUIET ERROR_QUIET)
-    if(NOT present EQUAL 0)
-        execute_process(COMMAND ${GIT_EXECUTABLE} checkout -- . WORKING_DIRECTORY ${dir} OUTPUT_QUIET ERROR_QUIET)
-        # checkout doesn't remove files an earlier version of the patch added.
-        file(READ ${file} text)
-        string(REGEX MATCHALL "\n--- /dev/null\n\\+\\+\\+ b/[^\n]+" added "\n${text}")
-        foreach(entry ${added})
-            string(REGEX REPLACE ".*\\+\\+\\+ b/" "" path "${entry}")
-            string(STRIP "${path}" path)
-            file(REMOVE ${dir}/${path})
-        endforeach()
-        execute_process(
-            COMMAND ${GIT_EXECUTABLE} apply --whitespace=nowarn ${file}
-            WORKING_DIRECTORY ${dir} RESULT_VARIABLE result)
-        if(NOT result EQUAL 0)
-            message(FATAL_ERROR "Could not apply patches/${patch} to ${dir}.\n"
-                "Reset the submodule (git -C ${dir} checkout .) and configure again.")
-        endif()
-        message(STATUS "Applied patches/${patch}")
-    endif()
-endfunction()
-dtr_apply_patch(${XR_DIR} xenonrecomp-dtr.patch)
-
-add_subdirectory(${XR_DIR} thirdparty/XenonRecomp EXCLUDE_FROM_ALL)
-
-# `cmake --build build --target recompile` : default.xex -> generated/ppc/*.cpp
-# Cross-compiling (Windows build made on Linux), XenonRecomp has to run on the
-# build machine: DTR_HOST_XENONRECOMP names a native build of it.
-set(DTR_HOST_XENONRECOMP "" CACHE FILEPATH "XenonRecomp built for the build machine (cross-compiling)")
-if(CMAKE_CROSSCOMPILING AND NOT DTR_HOST_XENONRECOMP)
-    add_custom_target(recompile
-        COMMAND ${CMAKE_COMMAND} -E echo "Cross-compiling: set DTR_HOST_XENONRECOMP to a XenonRecomp built for this machine"
-        COMMAND ${CMAKE_COMMAND} -E false
-        VERBATIM)
+# the SDK: sdk/ here, two folders up inside the SDK's templates, a checkout beside this repository, else downloaded
+if(EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/sdk/cmake/XexRecomp.cmake)
+    set(SDK ${CMAKE_CURRENT_SOURCE_DIR}/sdk)
+elseif(EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/../../cmake/XexRecomp.cmake)
+    set(SDK ${CMAKE_CURRENT_SOURCE_DIR}/../..)
+elseif(EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/../Xbox360XEX-Recomp/cmake/XexRecomp.cmake)
+    set(SDK ${CMAKE_CURRENT_SOURCE_DIR}/../Xbox360XEX-Recomp)
+elseif(EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/../Xbox360XEXRecomp/cmake/XexRecomp.cmake)
+    set(SDK ${CMAKE_CURRENT_SOURCE_DIR}/../Xbox360XEXRecomp)
 else()
-    if(CMAKE_CROSSCOMPILING)
-        set(DTR_RECOMPILER ${DTR_HOST_XENONRECOMP})
-        set(DTR_RECOMPILER_DEPENDS "")
-    else()
-        set(DTR_RECOMPILER $<TARGET_FILE:XenonRecomp>)
-        set(DTR_RECOMPILER_DEPENDS XenonRecomp)
-    endif()
-    add_custom_target(recompile
-        COMMAND ${CMAKE_COMMAND} -E make_directory ${DTR_GENERATED_DIR}
-        COMMAND ${DTR_RECOMPILER} ${DTR_ROOT}/config/${DTR_RECOMP_CONFIG} ${XR_DIR}/XenonUtils/ppc_context.h
-        WORKING_DIRECTORY ${DTR_ROOT}/config
-        DEPENDS ${DTR_RECOMPILER_DEPENDS}
-        COMMENT "Recompiling game/extracted/default.xex into generated/ppc (re-run CMake configure afterwards)"
-        VERBATIM)
+    include(FetchContent)
+    FetchContent_Declare(xex_sdk GIT_REPOSITORY https://github.com/TGP482/Xbox360XEX-Recomp.git GIT_TAG main)
+    FetchContent_MakeAvailable(xex_sdk)
+    set(SDK ${xex_sdk_SOURCE_DIR})
+endif()
+include(${SDK}/cmake/XexRecomp.cmake)
+
+file(GLOB XEX_HOST_SOURCES CONFIGURE_DEPENDS src/*/*.cpp)
+list(FILTER XEX_HOST_SOURCES EXCLUDE REGEX "/src/game/")
+
+# build.bat passes GAME_XEX and scans it with the target `symbols`
+if(GAME_XEX)
+    add_xex_scan(${GAME_XEX} game.toml)
 endif()
 
-# Only the recompiler tools (the native half of a cross build).
-option(DTR_HOST_TOOLS_ONLY "Configure only XenonRecomp / XenonAnalyse" OFF)
-if(DTR_HOST_TOOLS_ONLY)
+# no config yet: the scan writes it, the change reconfigures
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS config/game.toml)
+if(EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/config/game.toml)
+    file(STRINGS config/game.toml GAME_SYMBOLS REGEX "^\\[symbols\\]")
+endif()
+if(NOT GAME_SYMBOLS)
+    message(STATUS "config/game.toml is not written yet, run build.bat")
     return()
 endif()
 
-# ---------------------------------------------------------------------------
-# Renderer: Xenia's GPU emulation (Vulkan)
-# ---------------------------------------------------------------------------
-option(DTR_RENDERER "Build the Vulkan renderer (Xenia's GPU emulation)" ON)
-if(DTR_RENDERER)
-    include(cmake/xenia.cmake)
-endif()
+# the game's names and partitions, as config/game.toml has them
+xex_config_value(GAME_PATH game.toml path)
+xex_config_value(GAME_LIBRARY game.toml library)
+xex_config_value(GAME_TITLE game.toml title_name)
+xex_config_value(GAME_PARTITIONS game.toml partitions)
+xex_config_list(GAME_LANGUAGES game.toml languages)
+list(TRANSFORM GAME_LANGUAGES PREPEND "app::k")
+list(JOIN GAME_LANGUAGES ", " GAME_LANGUAGES)
+get_filename_component(GAME_XEX "${GAME_PATH}" NAME)
+get_filename_component(GAME_EXE "${GAME_LIBRARY}" NAME_WLE)
 
-include(cmake/sdl.cmake)
+# for build.bat and release.bat, and for src/common/game_info.cpp
+file(WRITE ${CMAKE_BINARY_DIR}/game_exe.txt "${GAME_EXE}\n")
+file(CONFIGURE OUTPUT ${CMAKE_BINARY_DIR}/names/game_names.h @ONLY CONTENT
+"#define GAME_TITLE \"${GAME_TITLE}\"
+#define GAME_EXE \"${GAME_EXE}\"
+#define GAME_XEX \"${GAME_XEX}\"
+#define GAME_LANGUAGES ${GAME_LANGUAGES}
+")
 
-# ---------------------------------------------------------------------------
-# Launcher: settings window that edits dtr.ini and starts the game (Windows)
-# ---------------------------------------------------------------------------
-if(WIN32)
-    enable_language(RC)
-    add_executable(DTRLauncher WIN32 launcher/launcher.cpp launcher/launcher.rc)
-    set_target_properties(DTRLauncher PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/runtime)
-    target_compile_definitions(DTRLauncher PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN $<$<BOOL:${DTR_TU1}>:GAME_DTR_TU1=1>)
-    target_include_directories(DTRLauncher PRIVATE ${DTR_VERSION_INCLUDE} ${CMAKE_SOURCE_DIR}/runtime/src)
-    file(GLOB DTR_MENU_ART CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/launcher/art/*.png ${CMAKE_CURRENT_SOURCE_DIR}/launcher/art/*.jpg)   # inside the exe (launcher.rc)
-    target_link_libraries(DTRLauncher PRIVATE comctl32 comdlg32 shell32 winhttp advapi32 winmm ole32 windowscodecs uuid dxgi gdiplus)
-    if(DTR_HAVE_SDL)   # controllers in the launcher, as in the game
-        target_link_libraries(DTRLauncher PRIVATE SDL2::SDL2-static)
-        target_compile_definitions(DTRLauncher PRIVATE LAUNCHER_HAVE_SDL=1)
-    endif()
-    # Icon: launcher/game.ico, or your own launcher/launcher.ico (not in git) instead.
-    if(EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/launcher/launcher.ico)
-        set_source_files_properties(launcher/launcher.rc PROPERTIES COMPILE_DEFINITIONS DTR_LAUNCHER_ICON
-                                    OBJECT_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/launcher/launcher.ico;${CMAKE_CURRENT_SOURCE_DIR}/launcher/versioninfo.rc;${CMAKE_BINARY_DIR}/generated_include/dtr_version_rc.h;${DTR_MENU_ART}")
-    else()
-        set_source_files_properties(launcher/launcher.rc PROPERTIES
-                                    OBJECT_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/launcher/game.ico;${CMAKE_CURRENT_SOURCE_DIR}/launcher/versioninfo.rc;${CMAKE_BINARY_DIR}/generated_include/dtr_version_rc.h;${DTR_MENU_ART}")
-    endif()
-    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/launcher)
-    target_compile_definitions(DTRLauncher PRIVATE DTR_VI_LAUNCHER)
-    if(MINGW)
-        # Release builds drop the symbol/debug sections (smaller, fewer antivirus false positives).
-        target_link_options(DTRLauncher PRIVATE -municode $<$<CONFIG:Release>:-s>)
-    elseif(MSVC)
-        target_link_options(DTRLauncher PRIVATE /MANIFEST:NO)
-    endif()
-endif()
+add_xex_image(${GAME_EXE} ${GAME_XEX} game.toml ${GAME_PARTITIONS} game)
+target_include_directories(${GAME_EXE} PRIVATE ${CMAKE_BINARY_DIR}/names)
 
-# ---------------------------------------------------------------------------
-# Setup: downloads the tools and the source, builds from the player's ISO
-# (Windows). Contains nothing from the game; published with each release.
-# ---------------------------------------------------------------------------
-if(WIN32)
-    add_executable(DTRSetup WIN32 launcher/setup.cpp launcher/launcher.rc)
-    set_target_properties(DTRSetup PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/runtime)
-    target_compile_definitions(DTRSetup PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN)
-    target_include_directories(DTRSetup PRIVATE ${DTR_VERSION_INCLUDE})
-    target_compile_definitions(DTRSetup PRIVATE DTR_VI_SETUP)
-    target_link_libraries(DTRSetup PRIVATE comctl32 comdlg32 shell32 ole32 uuid winhttp windowscodecs)
-    if(MINGW)
-        # One file that runs anywhere (no libc++ / unwind DLLs next to it).
-        target_link_options(DTRSetup PRIVATE -municode -static $<$<CONFIG:Release>:-s>)
-    elseif(MSVC)
-        # launcher.rc carries the manifest; don't let the linker add a second one.
-        target_link_options(DTRSetup PRIVATE /MANIFEST:NO)
-    endif()
-endif()
+# the pictures of the F1 menu and the shaders go into the program as they are (.incbin)
+target_compile_definitions(${GAME_EXE} PRIVATE DTR_ART_DIR="${CMAKE_CURRENT_SOURCE_DIR}/src/dtr")
 
-# ---------------------------------------------------------------------------
-# Runtime (only once the generated code exists)
-# ---------------------------------------------------------------------------
-if(EXISTS ${DTR_GENERATED_DIR}/ppc_func_mapping.cpp)
-    add_subdirectory(runtime)
-else()
-    message(WARNING
-        "generated/ppc/ does not exist yet, so the game itself is not part of this build.\n"
-        "  1. python tools/prepare_game.py <your Dead to Rights Retribution .iso>\n"
-        "  2. cmake --build build --target recompile\n"
-        "  3. cmake build   (re-configure; the DTRRecomp target appears)\n"
-        "  4. cmake --build build")
-endif()
+# the version, from src/dtr/version.h, for the programs' properties and the launcher
+file(STRINGS src/dtr/version.h DTR_VERSION REGEX "DTR_VERSION_SHOWN")
+string(REGEX MATCH "([0-9]+)[.]([0-9]+)[.]([0-9]+)" DTR_VERSION "${DTR_VERSION}")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS src/dtr/version.h)
+file(CONFIGURE OUTPUT ${CMAKE_BINARY_DIR}/names/dtr_version.h CONTENT
+"#pragma once\n#define DTR_VERSION \"${DTR_VERSION}\"\n#define DTR_VERSION_SHOWN DTR_VERSION\n")
+file(CONFIGURE OUTPUT ${CMAKE_BINARY_DIR}/names/dtr_version_rc.h CONTENT
+"#pragma once\n#define DTR_VER_MAJOR ${CMAKE_MATCH_1}\n#define DTR_VER_MINOR ${CMAKE_MATCH_2}\n#define DTR_VER_PATCH ${CMAKE_MATCH_3}\n#define DTR_VER_STRING \"${DTR_VERSION}\"\n")
+
+target_sources(${GAME_EXE} PRIVATE launcher/game.rc)
+set_source_files_properties(launcher/game.rc PROPERTIES OBJECT_DEPENDS "${CMAKE_SOURCE_DIR}/launcher/game.ico;${CMAKE_CURRENT_SOURCE_DIR}/launcher/versioninfo.rc;${CMAKE_BINARY_DIR}/names/dtr_version_rc.h")
+
+# the launcher: the settings window that edits dtr.ini and starts the game
+file(GLOB DTR_LAUNCHER_ART CONFIGURE_DEPENDS launcher/art/*)
+add_executable(DTRLauncher WIN32 launcher/launcher.cpp launcher/launcher.rc)
+target_compile_definitions(DTRLauncher PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN LAUNCHER_HAVE_SDL=1)
+target_include_directories(DTRLauncher PRIVATE ${CMAKE_BINARY_DIR}/names src/dtr)
+target_link_libraries(DTRLauncher PRIVATE SDL3::SDL3-static comctl32 comdlg32 shell32 winhttp advapi32 winmm ole32 windowscodecs uuid dxgi gdiplus gdi32 user32 bcrypt)
+set_source_files_properties(launcher/launcher.rc PROPERTIES OBJECT_DEPENDS
+    "${CMAKE_CURRENT_SOURCE_DIR}/launcher/game.ico;${CMAKE_CURRENT_SOURCE_DIR}/launcher/versioninfo.rc;${CMAKE_BINARY_DIR}/names/dtr_version_rc.h;${DTR_LAUNCHER_ART}")
+target_link_libraries(DTRLauncher PRIVATE "-Wl,/MANIFEST:NO")   # launcher.rc carries it; after CMake's own /MANIFEST:EMBED
+
+# Setup: one file with the programs in it (no game code), which installs the game from the player's own disc. Built on
+# its own, after the rest: cmake --build <dir> --target DTRSetup
+set(DTR_SETUP_FILES DTRRetribution.exe DTRLauncher.exe dxcompiler.dll dxil.dll avcodec-62.dll avutil-60.dll
+    swresample-6.dll FFmpeg-LICENSE.txt LICENSE-XexRecomp.txt THIRD_PARTY.txt compiler)
+add_custom_target(setup_files
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different ${SDK}/LICENSE ${CMAKE_BINARY_DIR}/LICENSE-XexRecomp.txt
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different ${SDK}/THIRD_PARTY.txt ${CMAKE_BINARY_DIR}/THIRD_PARTY.txt
+    COMMAND ${CMAKE_COMMAND} -E tar cf ${CMAKE_BINARY_DIR}/names/setup-files.zip --format=zip ${DTR_SETUP_FILES}
+    WORKING_DIRECTORY ${CMAKE_BINARY_DIR} BYPRODUCTS ${CMAKE_BINARY_DIR}/names/setup-files.zip VERBATIM)
+add_dependencies(setup_files ${GAME_EXE} DTRLauncher compiler_files)
+add_executable(DTRSetup WIN32 EXCLUDE_FROM_ALL launcher/setup.cpp launcher/setup.rc)
+target_compile_definitions(DTRSetup PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN)
+target_include_directories(DTRSetup PRIVATE ${CMAKE_BINARY_DIR}/names)
+target_link_libraries(DTRSetup PRIVATE comctl32 comdlg32 shell32 ole32 uuid windowscodecs gdi32 user32 advapi32 "-Wl,/MANIFEST:NO")
+add_dependencies(DTRSetup setup_files)
+set_source_files_properties(launcher/setup.rc PROPERTIES OBJECT_DEPENDS
+    "${CMAKE_CURRENT_SOURCE_DIR}/launcher/versioninfo.rc;${CMAKE_BINARY_DIR}/names/dtr_version_rc.h;${CMAKE_BINARY_DIR}/names/setup-files.zip")

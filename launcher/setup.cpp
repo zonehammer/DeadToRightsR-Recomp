@@ -1,32 +1,24 @@
-// Dead to Rights Retribution Setup: one window that turns a disc image of the game into a playable build.
+// Dead to Rights Retribution Setup: one window that installs the game from the player's own disc.
 //
-// Pick the ISO (or an already extracted disc folder) and a folder, press
-// Install. Setup then
-//   1. gets the tools: Git, CMake, Ninja, Clang (llvm-mingw) and Python - the
-//      ones already installed are used, the rest are downloaded (latest
-//      releases, from GitHub and nuget.org) into <folder>\tools,
-//   2. clones (or updates) github.com/zonehammer/DeadToRightsR-Recomp into <folder>\dtr-recomp
-//      and checks out the latest release,
-//   3. runs tools\build.py --iso <ISO or folder> there (extract or copy, recompile, build),
-//      with the player's own Title Update #1 built in if they have it (extras.h; into
-//      build-tu1 rather than build), and unpacks their DLC,
-//   4. adds a desktop shortcut to the launcher, and if asked, deletes what only
-//      the build needed (launcher/maintenance.h) and the disc image.
-// Running it again updates and rebuilds (the disc is only needed the first time).
-// The launcher's Update button runs it as: DTRSetup.exe --update <folder> --repo <name>
-// (with --extra <file> for a title update picked there).
+// Setup carries the programs (a zip made by tools, resource 100). Pick the disc image (or an
+// already extracted disc folder) and a folder, press Install. Setup then
+//   1. unpacks the programs to <folder>,
+//   2. copies the disc's files to <folder>\assets,
+//   3. puts the player's own title update beside them and unpacks their DLC (extras.h),
+//   4. adds a desktop shortcut to the launcher.
+// The game builds its code on the player's PC the first time it starts. Running Setup again on
+// the same folder updates it: saves, settings and the disc's files stay.
+// The launcher's Update button runs a newer Setup as: DTRSetup.exe --update <folder>
 //
-// Without a window, for scripted installs (nothing changes when these aren't given):
-//   --prepare --game=<ISO or extracted folder> --out <folder>
-//       the same install, no window and no questions: prints "progress 0.42 Text"
-//       lines, builds this Setup's own release (not the latest), and exits 0 when the
-//       game is built (or already was, for this version), else 1 with the reason last.
+// Without a window, for scripted installs:
+//   --prepare --game=<ISO or extracted folder> --out <folder> [--extra <file>]
+//       the same install: prints "progress 0.42 Text" lines, exits 0 when it is done, else 1.
+//       For an update from 0.2.1: --link (hard links to the extracted disc), --old-saves <its hdd folder>,
+//       --old-settings <its dtr.ini>.
 //   --play <folder> [arguments...]
-//       starts the game built there (the arguments go to it) and returns its exit
-//       code; 3 if it isn't built.
+//       starts the game there and returns its exit code; 3 if it isn't installed.
 //
-// Setup itself contains nothing from the game, so it can be shared; the build
-// it makes can't (it contains code translated from the player's disc).
+// Setup contains nothing from the game, so it can be shared; the finished folder can't.
 #ifndef UNICODE
 #define UNICODE
 #endif
@@ -38,7 +30,6 @@
 #include <shellapi.h>
 #include <shlobj.h>
 #include <shobjidl.h>
-#include <winhttp.h>
 
 #include <algorithm>
 #include <atomic>
@@ -47,32 +38,36 @@
 #include <fstream>
 #include <functional>
 #include <mutex>
-#include <regex>
+#include <memory>
 #include <string>
 #include <thread>
 #include <vector>
 
+#include "disc.h"
 #include "extras.h"
-#include "maintenance.h"
+#include "saves.h"
 #include "theme.h"
+
+#define DTR_WIDE2(x) L##x
+#define DTR_WIDE(x) DTR_WIDE2(x)
+#define DTR_VERSION_W DTR_WIDE(DTR_VERSION)
 
 namespace fs = std::filesystem;
 
 namespace
 {
+    constexpr wchar_t kFolder[] = L"Dead to Rights Retribution";
     constexpr wchar_t kTitle[] = L"Dead to Rights Retribution Recompiled Setup";
-    constexpr char kRepoUrl[] = "https://github.com/zonehammer/DeadToRightsR-Recomp.git";
 
     enum
     {
         kIso = 100, kIsoBrowse, kDir, kDirBrowse, kInstall, kStatus, kProgress, kLog, kShortcut, kPlay,
-        kFromIso, kFromFolder, kCleanup, kDeleteIso, kDetails, kSourceGroup, kSourceNote, kFree,
+        kFromIso, kFromFolder, kDeleteIso, kDetails, kSourceGroup, kSourceNote, kFree,
         kExtras, kExtrasAdd, kExtrasClear, kExtrasNote
     };
 
     HWND s_window;
     HFONT s_font, s_titleFont;
-    std::wstring s_repoName = L"dtr-recomp";    // the source folder's name, in the install folder
     std::vector<dtr::extras::File> s_extras;   // the player's title update and DLC files
     bool s_updateMode = false;          // --update: started by the launcher's Update button
     bool s_headless = false;            // --prepare: no window, progress lines on stdout
@@ -185,78 +180,6 @@ namespace
     [[noreturn]] void Fail(const std::wstring& why) { throw Failed{ why }; }
     void CheckCancel() { if (s_cancel) Fail(L"Cancelled."); }
 
-    // ---- HTTP ----
-
-    // GET a URL (redirects followed); to a string, or to a file with progress.
-    bool Get(const std::wstring& url, std::string* body, const fs::path* file, const wchar_t* what = nullptr)
-    {
-        URL_COMPONENTS uc{ sizeof(uc) };
-        wchar_t host[256] = {}, path[2048] = {};
-        uc.lpszHostName = host; uc.dwHostNameLength = 256;
-        uc.lpszUrlPath = path; uc.dwUrlPathLength = 2048;
-        wchar_t extra[2048] = {};
-        uc.lpszExtraInfo = extra; uc.dwExtraInfoLength = 2048;
-        if (!WinHttpCrackUrl(url.c_str(), 0, 0, &uc))
-            return false;
-        std::wstring fullPath = std::wstring(path) + extra;
-        HINTERNET session = WinHttpOpen(L"DTR-Setup", WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, WINHTTP_NO_PROXY_NAME,
-                                        WINHTTP_NO_PROXY_BYPASS, 0);
-        if (!session) return false;
-        WinHttpSetTimeouts(session, 15000, 15000, 30000, 60000);
-        HINTERNET connect = WinHttpConnect(session, host, uc.nPort, 0);
-        HINTERNET request = connect ? WinHttpOpenRequest(connect, L"GET", fullPath.c_str(), nullptr, WINHTTP_NO_REFERER,
-                                                         WINHTTP_DEFAULT_ACCEPT_TYPES,
-                                                         uc.nScheme == INTERNET_SCHEME_HTTPS ? WINHTTP_FLAG_SECURE : 0)
-                                    : nullptr;
-        bool ok = false;
-        if (request && WinHttpSendRequest(request, L"User-Agent: DTR-Setup\r\n", DWORD(-1), nullptr, 0, 0, 0) &&
-            WinHttpReceiveResponse(request, nullptr))
-        {
-            DWORD status = 0, len = sizeof(status);
-            WinHttpQueryHeaders(request, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER, nullptr, &status, &len,
-                                nullptr);
-            uint64_t total = 0;
-            wchar_t lenText[32] = {};
-            DWORD lenSize = sizeof(lenText);
-            if (WinHttpQueryHeaders(request, WINHTTP_QUERY_CONTENT_LENGTH, nullptr, lenText, &lenSize, nullptr))
-                total = _wcstoui64(lenText, nullptr, 10);
-            std::ofstream out;
-            if (file)
-                out.open(*file, std::ios::binary);
-            ok = status == 200 && (!file || out);
-            uint64_t got = 0;
-            int lastPercent = -2;
-            DWORD size = 0;
-            std::vector<char> chunk;
-            while (ok && WinHttpQueryDataAvailable(request, &size) && size)
-            {
-                if (s_cancel) { ok = false; break; }
-                chunk.resize(size);
-                DWORD read = 0;
-                if (!WinHttpReadData(request, chunk.data(), size, &read) || !read)
-                    break;
-                if (body) body->append(chunk.data(), read);
-                if (file) out.write(chunk.data(), read);
-                got += read;
-                int percent = total ? int(got * 100 / total) : -1;
-                if (what && percent != lastPercent)
-                {
-                    lastPercent = percent;
-                    Progress(percent);
-                    wchar_t text[256];
-                    std::swprintf(text, 256, L"Downloading %ls: %.0f MB%ls", what, got / 1048576.0,
-                                  total ? (L" of " + std::to_wstring(int(total / 1048576)) + L" MB").c_str() : L"");
-                    Post(WM_APP_STATUS, text);
-                }
-            }
-            ok = ok && (!total || got == total);
-        }
-        if (request) WinHttpCloseHandle(request);
-        if (connect) WinHttpCloseHandle(connect);
-        WinHttpCloseHandle(session);
-        return ok;
-    }
-
     // ---- Running tools ----
 
     // Run a command line, each output line to the log (and to `onLine`).
@@ -320,148 +243,6 @@ namespace
 
     std::wstring Quote(const fs::path& p) { return L"\"" + p.wstring() + L"\""; }
 
-    // ---- Tools ----
-
-    // A program on PATH (not the Microsoft Store's python.exe placeholder).
-    fs::path OnPath(const wchar_t* exe)
-    {
-        std::wstring path(32768, L'\0');
-        path.resize(GetEnvironmentVariableW(L"PATH", path.data(), DWORD(path.size())));
-        size_t a = 0;
-        while (a <= path.size())
-        {
-            size_t b = path.find(L';', a);
-            if (b == std::wstring::npos) b = path.size();
-            fs::path dir = path.substr(a, b - a);
-            a = b + 1;
-            if (dir.empty() || dir.wstring().find(L"WindowsApps") != std::wstring::npos) continue;
-            std::error_code ec;
-            if (fs::exists(dir / exe, ec)) return dir / exe;
-        }
-        return {};
-    }
-
-    void AddToPath(const fs::path& dir)
-    {
-        std::wstring path(32768, L'\0');
-        path.resize(GetEnvironmentVariableW(L"PATH", path.data(), DWORD(path.size())));
-        SetEnvironmentVariableW(L"PATH", (dir.wstring() + L";" + path).c_str());
-    }
-
-    // The first file matching name under dir (a few levels down).
-    fs::path FindUnder(const fs::path& dir, const wchar_t* name)
-    {
-        std::error_code ec;
-        for (fs::recursive_directory_iterator it(dir, ec), end; it != end; it.increment(ec))
-        {
-            if (it.depth() > 3) { it.disable_recursion_pending(); continue; }
-            if (!it->is_directory(ec) && it->path().filename() == name) return it->path();
-        }
-        return {};
-    }
-
-    // Latest GitHub release asset whose name matches `pattern`.
-    std::wstring LatestAsset(const char* repo, const char* pattern)
-    {
-        std::string json;
-        std::wstring api = L"https://api.github.com/repos/" + Widen(repo) + L"/releases/latest";
-        if (!Get(api, &json, nullptr))
-            Fail(L"Couldn't reach GitHub to find " + Widen(repo) + L". Check the internet connection.");
-        std::regex url("\"browser_download_url\"\\s*:\\s*\"([^\"]+)\"");
-        std::regex want(pattern, std::regex::icase);
-        for (std::sregex_iterator it(json.begin(), json.end(), url), end; it != end; ++it)
-        {
-            std::string u = (*it)[1];
-            std::string name = u.substr(u.find_last_of('/') + 1);
-            if (std::regex_match(name, want)) return Widen(u);
-        }
-        Fail(L"No download of " + Widen(repo) + L" matched what Setup expects.");
-    }
-
-    // The latest release's tag (v0.2.75), or empty if GitHub can't be reached.
-    std::wstring LatestReleaseTag()
-    {
-        std::string json;
-        if (!Get(L"https://api.github.com/repos/zonehammer/DeadToRightsR-Recomp/releases/latest", &json, nullptr))
-            return {};
-        std::smatch m;
-        std::regex tag("\"tag_name\"\\s*:\\s*\"([^\"]+)\"");
-        return std::regex_search(json, m, tag) ? Widen(m[1]) : std::wstring();
-    }
-
-    // A git command's output (first line), and whether it succeeded.
-    bool GitOutput(const fs::path& repo, const std::wstring& args, std::string& out)
-    {
-        out.clear();
-        DWORD code = Run(L"git -C " + Quote(repo) + L" " + args, repo, [&](const std::string& line) {
-            if (out.empty()) out = line;
-        });
-        return code == 0;
-    }
-
-    // Python from nuget.org (a full, portable Python; the newest 3.12).
-    std::wstring PythonPackage()
-    {
-        std::string json;
-        if (!Get(L"https://api.nuget.org/v3-flatcontainer/python/index.json", &json, nullptr))
-            Fail(L"Couldn't reach nuget.org for Python. Check the internet connection.");
-        std::regex ver("\"(3\\.12\\.[0-9]+)\"");
-        std::string best;
-        int bestPatch = -1;
-        for (std::sregex_iterator it(json.begin(), json.end(), ver), end; it != end; ++it)
-        {
-            std::string v = (*it)[1];
-            int patch = std::atoi(v.c_str() + 5);
-            if (patch > bestPatch) { bestPatch = patch; best = v; }
-        }
-        if (best.empty()) Fail(L"No Python 3.12 package on nuget.org.");
-        return Widen("https://api.nuget.org/v3-flatcontainer/python/" + best + "/python." + best + ".nupkg");
-    }
-
-    struct Tool
-    {
-        const wchar_t* label;
-        const wchar_t* exe;                         // what must end up on PATH
-        std::function<std::wstring()> url;          // where to get it
-    };
-
-    void EnsureTool(const Tool& t, const fs::path& toolsDir)
-    {
-        CheckCancel();
-        if (fs::path found = OnPath(t.exe); !found.empty())
-        {
-            Log(std::wstring(t.label) + L": using " + found.wstring());
-            return;
-        }
-        fs::path dir = toolsDir / t.label;
-        fs::path exe = FindUnder(dir, t.exe);
-        if (exe.empty())
-        {
-            std::wstring url = t.url();
-            Log(std::wstring(t.label) + L": downloading " + url);
-            std::error_code ec;
-            fs::remove_all(dir, ec);
-            fs::create_directories(dir, ec);
-            fs::path zip = toolsDir / (std::wstring(t.label) + L".zip");
-            if (!Get(url, nullptr, &zip, t.label))
-            {
-                CheckCancel();
-                Fail(std::wstring(L"Couldn't download ") + t.label + L".");
-            }
-            Status(std::wstring(L"Unpacking ") + t.label);
-            Progress(-1);
-            wchar_t sys[MAX_PATH];
-            GetSystemDirectoryW(sys, MAX_PATH);
-            if (Run(Quote(fs::path(sys) / L"tar.exe") + L" -xf " + Quote(zip) + L" -C " + Quote(dir), {}) != 0)
-                Fail(std::wstring(L"Couldn't unpack ") + t.label + L" (Windows 10 1803 or later is needed).");
-            fs::remove(zip, ec);
-            exe = FindUnder(dir, t.exe);
-            if (exe.empty()) Fail(std::wstring(t.label) + L" didn't contain " + t.exe + L".");
-        }
-        Log(std::wstring(t.label) + L": " + exe.wstring());
-        AddToPath(exe.parent_path());
-    }
-
     // ---- Shortcut ----
 
     fs::path ShortcutPath()
@@ -504,54 +285,58 @@ namespace
     {
         fs::path source;        // ISO or extracted folder (only the first time)
         fs::path root;
-        bool shortcut = true, cleanup = false, deleteIso = false;
+        bool shortcut = true, deleteIso = false;
         std::vector<dtr::extras::File> extras;
+        // (tools\build.py, for somebody who updates from 0.2.1)
+        fs::path oldHdd, oldSettings;   // its saves folder and dtr.ini, to carry over
+        bool link = false;              // an extracted disc: hard links instead of copies
     };
 
-    // Where the player's game is built: the title update's build once they have added one.
-    fs::path BuildDir(const fs::path& repo)
+    bool HaveGame(const fs::path& root)
     {
         std::error_code ec;
-        const bool updated = fs::exists(repo / L"tools" / L"title_update.py", ec) &&
-                             fs::exists(repo / L"game" / L"title_update" / L"default.xexp", ec);
-        return repo / (updated ? L"build-tu1" : L"build");
+        return fs::exists(root / L"assets" / L"default.xex", ec);
     }
 
-    // --prepare: which version the build in a folder was made by (written once it
-    // has finished; removed before a build starts).
-    fs::path BuiltMarker(const fs::path& repo) { return BuildDir(repo) / L"built-by-setup.txt"; }
+    std::wstring Size(uint64_t bytes)
+    {
+        wchar_t text[32];
+        std::swprintf(text, 32, bytes >= (1ull << 30) ? L"%.1f GB" : L"%.0f MB", bytes >= (1ull << 30) ? bytes / double(1ull << 30) : bytes / double(1ull << 20));
+        return text;
+    }
 
-    // The player's Title Update, if they gave one (or did before), made ready for the
-    // build. False: build the disc's version.
-    bool PrepareTitleUpdate(const fs::path& repo, const std::vector<dtr::extras::File>& extras)
+    // Whether a program of this install runs: its files can't be replaced then.
+    bool InUse(const fs::path& file)
     {
         std::error_code ec;
-        const fs::path xexp = repo / L"game" / L"title_update" / L"default.xexp";
-        if (!fs::exists(repo / L"tools" / L"title_update.py", ec))
-            return false;   // a release from before it could be used
-        for (const auto& f : extras)
+        if (!fs::exists(file, ec))
+            return false;
+        HANDLE f = CreateFileW(file.c_str(), GENERIC_WRITE, FILE_SHARE_READ, nullptr, OPEN_EXISTING, 0, nullptr);
+        if (f == INVALID_HANDLE_VALUE)
+            return true;
+        CloseHandle(f);
+        return false;
+    }
+
+    // The programs this Setup carries, unpacked over the ones in `root`.
+    void Unpack(const fs::path& root)
+    {
+        HRSRC found = FindResourceW(nullptr, MAKEINTRESOURCEW(100), RT_RCDATA);
+        HGLOBAL loaded = found ? LoadResource(nullptr, found) : nullptr;
+        const char* data = loaded ? static_cast<const char*>(LockResource(loaded)) : nullptr;
+        if (!data) Fail(L"This Setup has no programs in it: download it again.");
+        const fs::path zip = root / L"setup-files.zip";
+        std::error_code ec;
         {
-            if (f.kind != dtr::extras::Kind::TitleUpdate)
-                continue;
-            Status(L"Checking the title update");
-            std::string said;
-            if (Run(L"python -u tools\\title_update.py " + Quote(f.path) + L" " + Quote(xexp), repo,
-                    [&](const std::string& line) { if (!line.empty()) said = line; }) == 0)
-                break;
-            if (fs::exists(xexp, ec))
-            {
-                Log(L"Keeping the title update that was set up before.");
-                break;
-            }
-            if (MessageBoxW(s_window,
-                            (L"That title update can't be used:\n\n" + Widen(said) +
-                             L"\n\nInstall the disc's version of the game instead? The GAC Pack's two missions don't work in it. You can "
-                             L"add the right title update later with the launcher.").c_str(),
-                            kTitle, MB_YESNO | MB_ICONWARNING) != IDYES)
-                Fail(L"The title update can't be used.");
-            break;
+            std::ofstream out(zip, std::ios::binary | std::ios::trunc);
+            out.write(data, SizeofResource(nullptr, found));
+            if (!out) Fail(L"Couldn't write to " + root.wstring() + L".");
         }
-        return fs::exists(xexp, ec);
+        wchar_t system[MAX_PATH];
+        GetSystemDirectoryW(system, MAX_PATH);
+        const DWORD code = Run(Quote(fs::path(system) / L"tar.exe") + L" -xf " + Quote(zip) + L" -C " + Quote(root), root);
+        fs::remove(zip, ec);
+        if (code != 0) Fail(L"The programs couldn't be unpacked. Is the drive full, or the game running?");
     }
 
     bool s_installOk = false;   // the last Install's result
@@ -568,162 +353,111 @@ namespace
             std::error_code ec;
             fs::create_directories(root, ec);
             if (!fs::is_directory(root, ec)) Fail(L"Couldn't create " + root.wstring());
-            // Somebody's own copy of the source: the log and tools go in its build folder.
-            const fs::path work = s_repoName == L"dtr-recomp" ? root : root / s_repoName / L"build";
             {
                 std::lock_guard lock(s_logLock);
-                s_logFile.open(work / "setup.log", std::ios::app);
+                s_logFile.open(root / "setup.log", std::ios::app);
             }
-            Log(L"Dead to Rights Retribution Recompiled Setup, installing to " + root.wstring());
-            fs::path repo = root / s_repoName;
-            bool haveGame = fs::exists(repo / L"game" / L"extracted" / L"default.xex", ec);
+            Log(L"Dead to Rights Retribution Recompiled Setup " DTR_VERSION_W L", installing to " + root.wstring());
+            const bool haveGame = HaveGame(root);
             if (!haveGame && (iso.empty() || !fs::exists(iso, ec)))
                 Fail(L"Choose your Dead to Rights Retribution disc image (.iso) or extracted disc folder first.");
+            for (int tries = 0; InUse(root / L"DTRRetribution.exe") || InUse(root / L"DTRLauncher.exe"); tries++)
+            {
+                if (tries == 20) Fail(L"The game or its launcher is running. Close it, then press Install again.");
+                CheckCancel();
+                Sleep(250);   // (the launcher that started an update is closing)
+            }
             ULARGE_INTEGER freeBytes{};
             GetDiskFreeSpaceExW(root.c_str(), &freeBytes, nullptr, nullptr);
-            uint64_t need = (haveGame ? 6ull : 12ull) << 30;
+            const uint64_t need = (haveGame ? 2ull : 8ull) << 30;
             if (s_headless && freeBytes.QuadPart && freeBytes.QuadPart < need)
-                Log(L"Only " + std::to_wstring(freeBytes.QuadPart >> 30) + L" GB free on this drive; about " +
-                    std::to_wstring(need >> 30) + L" GB is needed. Trying anyway.");
+                Log(L"Only " + Size(freeBytes.QuadPart) + L" free on this drive; about " + Size(need) + L" is needed. Trying anyway.");
             else if (freeBytes.QuadPart && freeBytes.QuadPart < need &&
                 MessageBoxW(s_window,
-                            (L"The drive has " + std::to_wstring(freeBytes.QuadPart >> 30) + L" GB free; about " +
-                             std::to_wstring(need >> 30) + L" GB is needed. Continue anyway?").c_str(),
+                            (L"The drive has " + Size(freeBytes.QuadPart) + L" free; about " + Size(need) +
+                             L" is needed. Continue anyway?").c_str(),
                             kTitle, MB_YESNO | MB_ICONWARNING) != IDYES)
                 Fail(L"Not enough disk space.");
 
-            // 1. Tools
-            Stage(0, 0.15);
-            Status(L"Checking the tools");
-            fs::path tools = work / L"tools";
-            fs::create_directories(tools, ec);
-            const Tool list[] = {
-                { L"Git", L"git.exe", [] { return LatestAsset("git-for-windows/git", "MinGit-[0-9.]+-64-bit\\.zip"); } },
-                { L"CMake", L"cmake.exe", [] { return LatestAsset("Kitware/CMake", "cmake-[0-9.]+-windows-x86_64\\.zip"); } },
-                { L"Ninja", L"ninja.exe", [] { return LatestAsset("ninja-build/ninja", "ninja-win\\.zip"); } },
-                { L"Clang", L"clang++.exe", [] { return LatestAsset("mstorsjo/llvm-mingw", "llvm-mingw-[0-9]+-ucrt-x86_64\\.zip"); } },
-                { L"Python", L"python.exe", [] { return PythonPackage(); } },
-            };
-            for (auto& t : list)
-                EnsureTool(t, tools);
-
-            // 2. Source: the latest release (or, if GitHub's release list can't
-            // be read, the release this Setup belongs to; failing that the
-            // latest code). A copy that's on a branch (someone working on the
-            // code) is only fast-forwarded, and one with changes is left as it is.
+            // 1. The programs
+            Stage(0, 0.1);
             Progress(-1);
-            Stage(0.15, 0.05);
-            std::string version = DTR_VERSION;   // "0.2.0 (abc1234)"
-            // --prepare builds this Setup's own release: the game launcher installed
-            // that release, and runs this again when it installs another.
-            std::wstring tag = s_headless ? std::wstring() : LatestReleaseTag();
-            if (tag.empty())
-                tag = L"v" + Widen(version.substr(0, version.find(' ')));
-            const bool fresh = !fs::exists(repo / L".git", ec);   // a new clone is on main: that isn't somebody's branch
-            if (fresh)
-            {
-                Status(L"Downloading the source code");
-                if (fs::exists(repo, ec) && !fs::is_empty(repo, ec))
-                    Fail(repo.wstring() + L" already exists and isn't a copy of the project. Choose another folder.");
-                if (Run(L"git clone " + Widen(kRepoUrl) + L" " + Quote(repo), root) != 0)
-                    Fail(L"Couldn't download the source code from GitHub.");
-            }
-            else
-                Status(L"Updating the source code");
-            Run(L"git -C " + Quote(repo) + L" fetch --tags --force origin", root);
-            std::string branch, changes;
-            bool onBranch = !fresh && GitOutput(repo, L"symbolic-ref -q --short HEAD", branch) && !branch.empty();
-            GitOutput(repo, L"status --porcelain --untracked-files=no --ignore-submodules=all", changes);
-            if (!changes.empty())
-                Log(L"The source folder has changes of its own: building it as it is (no update).");
-            else if (onBranch)
-            {
-                Log(L"The source folder is on branch " + Widen(branch) + L": updating that branch.");
-                if (Run(L"git -C " + Quote(repo) + L" pull --ff-only", root) != 0)
-                    Log(L"(couldn't update the branch - building the code as it is)");
-            }
-            else if (Run(L"git -C " + Quote(repo) + L" checkout --force " + tag, root) == 0)
-                Log(L"Building release " + tag + L".");
-            else if (Run(L"git -C " + Quote(repo) + L" checkout --force main", root) != 0 ||
-                     Run(L"git -C " + Quote(repo) + L" pull --ff-only", root) != 0)
-                Log(L"(couldn't update - building the code as it is)");
+            Status(L"Unpacking the programs");
+            Unpack(root);
+            s_installed = root / L"DTRLauncher.exe";
+            if (!fs::exists(s_installed, ec)) Fail(L"DTRLauncher.exe isn't there after unpacking.");
 
-            // 3. Build, with the title update if there is one
-            Stage(0.2, 0.8);
-            const bool updated = PrepareTitleUpdate(repo, c.extras);
-            Log(updated ? L"Building the game with Title Update #1." : L"Building the disc's version of the game (no title update).");
-            fs::remove(BuiltMarker(repo), ec);
-            Status(L"Building (the first build takes 10-30 minutes)");
-            std::wstring cmd = L"python -u tools\\build.py";
-            if (!haveGame) cmd += L" --iso " + Quote(iso);
-            if (updated) cmd += L" --title-update";
-            std::regex ninja("^\\[([0-9]+)/([0-9]+)\\]");
-            std::regex percent("^\\s*([0-9]+)%");
-            DWORD code = Run(cmd, repo, [&](const std::string& line) {
-                std::smatch m;
-                if (line.rfind("==> ", 0) == 0)
+            // 2. The disc
+            const fs::path assets = root / L"assets";
+            if (!haveGame)
+            {
+                Stage(0.1, 0.85);
+                Status(L"Copying the game's files from your disc");
+                int shown = -1;
+                // default.xex goes in place last: a stopped copy doesn't look like a finished one
+                const fs::path copying = root / L"assets.part";
+                const std::wstring why = dtr::disc::Copy(iso, copying, [&](uint64_t done, uint64_t total) {
+                    CheckCancel();
+                    const int percent = total ? int(done * 100 / total) : 100;
+                    if (percent != shown) Progress(shown = percent);
+                }, c.link);
+                if (!why.empty()) Fail(why);
+                if (const std::wstring wrong = dtr::disc::Check(copying); !wrong.empty())
                 {
-                    Post(WM_APP_STATUS, Widen(line.substr(4)));
-                    Progress(-1);
+                    fs::remove_all(copying, ec);
+                    Fail(wrong);
                 }
-                else if (std::regex_search(line, m, ninja) && std::stoi(m[2]) > 0)
-                    Progress(std::stoi(m[1]) * 100 / std::stoi(m[2]));
-                else if (std::regex_search(line, m, percent))
-                    Progress(std::stoi(m[1]));
-            });
-            if (code != 0)
-                Fail(L"The build failed. The log above (also in setup.log) says why; Help > Report a bug in the "
-                     L"launcher, or a GitHub issue with setup.log attached, gets it looked at.");
+                if (fs::exists(assets, ec) && fs::is_empty(assets, ec))
+                    fs::remove(assets, ec);
+                fs::rename(copying, assets, ec);
+                if (ec) Fail(L"Couldn't name the assets folder. Is something open in it?");
+            }
 
-            // 4. Done
-            const fs::path runtime = BuildDir(repo) / L"runtime";
-            s_installed = runtime / L"DTRLauncher.exe";
-            if (!fs::exists(s_installed, ec)) Fail(L"The build finished but DTRLauncher.exe isn't there.");
-            std::wstring dlc;
+            // 3. Title update and DLC
+            Stage(0.95, 0.05);
+            std::wstring added;
             for (auto& f : c.extras)
             {
-                if (f.kind != dtr::extras::Kind::Dlc)
-                    continue;
-                Status(L"Adding DLC: " + f.name);
-                const bool added = dtr::extras::AddDlc(f, repo / L"game" / (updated ? L"hdd_tu1" : L"hdd"));
-                Log(added ? L"DLC added: " + f.name : L"DLC not added: " + f.name + L": " + f.why);
-                dlc += added ? L"\n\nDLC added: " + f.name + L"." : L"\n\nDLC not added: " + f.name + L" (" + f.why + L").";
+                const bool update = f.kind == dtr::extras::Kind::TitleUpdate;
+                Status(L"Adding " + f.name);
+                const bool done = update ? dtr::extras::AddTitleUpdate(f, assets) : dtr::extras::AddDlc(f, root / L"hdd");
+                Log(done ? L"Added: " + f.name : L"Not added: " + f.name + L": " + f.why);
+                added += done ? L"\n\nAdded: " + f.name + L"." : L"\n\nNot added: " + f.name + L" (" + f.why + L").";
             }
-            if (s_headless)
+
+            // What the player has in 0.2.1
+            if (!c.oldSettings.empty() && !fs::exists(root / L"dtr.ini", ec) && fs::copy_file(c.oldSettings, root / L"dtr.ini", ec))
+                Log(L"Settings carried over from " + c.oldSettings.wstring());
+            if (!c.oldHdd.empty())
             {
-                std::ofstream(BuiltMarker(repo)) << DTR_VERSION << "\n";
-                Print(L"progress 1 Built");
+                Status(L"Carrying your saves over");
+                SYSTEMTIME t;
+                GetLocalTime(&t);
+                wchar_t stamp[32];
+                std::swprintf(stamp, 32, L"%04d-%02d-%02d_%02d-%02d", t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute);
+                switch (dtr::saves::FromOld(c.oldHdd, root / L"hdd", stamp))
+                {
+                case dtr::saves::Carried::Nothing: Log(L"There were no saves to carry over."); break;
+                case dtr::saves::Carried::Kept: Log(L"The saves here are the newer ones: they stay."); break;
+                case dtr::saves::Carried::Copied: Log(L"Saves carried over from " + c.oldHdd.wstring()); break;
+                case dtr::saves::Carried::Failed: Fail(L"Your saves couldn't be carried over from " + c.oldHdd.wstring() + L". They are still there.");
+                }
             }
-            if (s_updateMode) c.shortcut = HasShortcut();   // the launcher's buttons add none, but keep it on the right build
+
+            // 4. Done
+            if (s_headless) Print(L"progress 1 Installed");
+            if (s_updateMode) c.shortcut = HasShortcut();
             if (c.shortcut) MakeShortcut(s_installed);
-            message = s_headless ? std::wstring(L"Dead to Rights Retribution is built.")
+            message = s_headless ? std::wstring(L"Dead to Rights Retribution is installed.")
                                  : L"Done. Start the game with the launcher" +
                                        std::wstring(c.shortcut ? L" (\"Dead to Rights Retribution Recompiled\" on the desktop)." : L".") +
-                                       (updated ? L"\n\nTitle Update #1 is built in." : L"") + dlc;
-
-            // 5. Clean up, if asked.
-            if (c.cleanup)
-            {
-                Status(L"Freeing up space");
-                uint64_t freed = 0;
-                for (const auto& part : { dtr::maintenance::Leftovers(repo), dtr::maintenance::Tools(repo) })
-                {
-                    Log(L"Deleting " + part.what + L": " + dtr::maintenance::Size(part.bytes));
-                    if (dtr::maintenance::Delete(part))
-                        freed += part.bytes;
-                    else
-                        Log(L"(some of it couldn't be deleted)");
-                }
-                message += L"\n\nFreed " + dtr::maintenance::Size(freed) +
-                           L" (the next update downloads the tools again and rebuilds from scratch).";
-            }
-            if (c.deleteIso && !haveGame && fs::is_regular_file(iso, ec) &&
-                fs::exists(repo / L"game" / L"extracted" / L"default.xex", ec))
+                                       L"\n\nThe first start prepares the game for this PC. That takes a minute or a few, then the game starts by itself." + added;
+            if (c.deleteIso && !haveGame && fs::is_regular_file(iso, ec) && HaveGame(root))
             {
                 fs::remove(iso, ec);
                 Log(ec ? L"Couldn't delete the disc image " + iso.wstring() : L"Deleted the disc image " + iso.wstring());
                 if (!ec)
-                    message += L"\n\nThe disc image was deleted (the game's files are in dtr-recomp\\game\\extracted).";
+                    message += L"\n\nThe disc image was deleted (the game's files are in the assets folder).";
             }
             ok = true;
         }
@@ -820,8 +554,9 @@ namespace
     void BrowseDir()
     {
         fs::path dir = PickFolder();
+        std::error_code ec;
         if (!dir.empty())
-            SetWindowTextW(Item(kDir), (dir.filename() == L"dtr-recomp" ? dir : dir / L"dtr-recomp").c_str());
+            SetWindowTextW(Item(kDir), (HaveGame(dir) || (fs::exists(dir, ec) && fs::is_empty(dir, ec)) ? dir : dir / kFolder).c_str());
     }
 
     // The source choice: ISO or folder (the "delete the disc image" option only
@@ -830,7 +565,7 @@ namespace
     {
         bool folder = FromFolder();
         SetWindowTextW(Item(kSourceNote), folder
-                           ? L"The folder with default.xex and the xbox2 folder (from extract-xiso, Xenia, etc.). It's copied."
+                           ? L"The folder with default.xex (from extract-xiso, Xenia, etc.). It's copied."
                            : L"A dump of your own disc of Dead to Rights: Retribution (2010).");
         EnableWindow(Item(kDeleteIso), !folder && !s_busy);
         if (folder)
@@ -845,7 +580,7 @@ namespace
             list += (list.empty() ? L"" : L", ") + f.name;
         SetWindowTextW(Item(kExtras), list.empty() ? L"None" : list.c_str());
         std::error_code ec;
-        const bool have = fs::exists(fs::path(Text(kDir)) / s_repoName / L"game" / L"title_update" / L"default.xexp", ec);
+        const bool have = dtr::extras::HasTitleUpdate(fs::path(Text(kDir)) / L"assets");
         SetWindowTextW(Item(kExtrasNote), have
                            ? L"The title update is already in this install. You can add DLC package files here."
                            : L"Optional: your own package files. The GAC Pack's missions need the title update. You can add them later too.");
@@ -902,15 +637,14 @@ namespace
         ULARGE_INTEGER freeBytes{};
         std::wstring text;
         if (!dir.empty() && GetDiskFreeSpaceExW(dir.c_str(), &freeBytes, nullptr, nullptr))
-            text = dtr::maintenance::Size(freeBytes.QuadPart) + L" free on that drive; about 12 GB is needed (6 GB once "
-                                                                 L"the disc is extracted).";
+            text = Size(freeBytes.QuadPart) + L" free on that drive; about 8 GB is needed.";
         SetWindowTextW(Item(kFree), text.c_str());
     }
 
     void SetBusy(bool busy)
     {
         s_busy = busy;
-        for (int id : { kIso, kIsoBrowse, kDir, kDirBrowse, kShortcut, kFromIso, kFromFolder, kCleanup, kExtrasAdd })
+        for (int id : { kIso, kIsoBrowse, kDir, kDirBrowse, kShortcut, kFromIso, kFromFolder, kExtrasAdd })
             EnableWindow(Item(id), !busy);
         UpdateExtras();
         EnableWindow(Item(kDeleteIso), !busy && !FromFolder());
@@ -920,7 +654,7 @@ namespace
     // The window, with or without the detailed log.
     void Layout()
     {
-        RECT r{ 0, 0, 640, s_showLog ? 742 : 504 };
+        RECT r{ 0, 0, 640, s_showLog ? 722 : 484 };
         AdjustWindowRect(&r, WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX, FALSE);
         SetWindowPos(s_window, nullptr, 0, 0, r.right - r.left, r.bottom - r.top, SWP_NOMOVE | SWP_NOZORDER);
         ShowWindow(Item(kLog), s_showLog ? SW_SHOW : SW_HIDE);
@@ -969,18 +703,14 @@ namespace
             MessageBoxW(s_window, L"Choose a folder to install to.", kTitle, MB_ICONINFORMATION);
             return;
         }
-        // The tools and the build don't like spaces or non-ASCII characters much.
-        std::wstring d = dir.wstring();
-        if (std::any_of(d.begin(), d.end(), [](wchar_t c) { return c > 127; }) &&
-            MessageBoxW(s_window,
-                        L"The folder's path has non-English characters, which some build tools can't handle. "
-                        L"A folder like C:\\dtr-recomp is safer. Continue anyway?",
-                        kTitle, MB_YESNO | MB_ICONWARNING) != IDYES)
+        if (!dir.is_absolute())
+        {
+            MessageBoxW(s_window, L"Choose a full folder path, such as D:\\Games\\Dead to Rights Retribution.", kTitle, MB_ICONINFORMATION);
             return;
+        }
         auto checked = [](int id) { return SendMessageW(Item(id), BM_GETCHECK, 0, 0) == BST_CHECKED; };
         c.extras = s_extras;
         c.shortcut = checked(kShortcut);
-        c.cleanup = checked(kCleanup);
         c.deleteIso = checked(kDeleteIso) && !FromFolder();
         std::error_code ec;
         if (FromFolder() && !c.source.empty() && !fs::is_directory(c.source, ec))
@@ -1127,16 +857,15 @@ namespace
 
     fs::path DefaultFolder()
     {
-        // Next to an existing install if Setup sits in one; otherwise C:\dtr-recomp
-        // (short, no spaces - the build tools like that best).
+        // The folder Setup is in if the game is there; otherwise one in Games on the system drive, where no
+        // rights are needed to write.
         wchar_t self[MAX_PATH];
         GetModuleFileNameW(nullptr, self, MAX_PATH);
         fs::path here = fs::path(self).parent_path();
-        std::error_code ec;
-        if (fs::exists(here / L"dtr-recomp" / L".git", ec)) return here;
+        if (HaveGame(here)) return here;
         wchar_t drive[8] = L"C:";
         GetEnvironmentVariableW(L"SystemDrive", drive, 8);
-        return fs::path(std::wstring(drive) + L"\\dtr-recomp");
+        return fs::path(std::wstring(drive) + L"\\Games") / kFolder;
     }
 }
 
@@ -1152,35 +881,22 @@ namespace
             s_stdout = CreateFileW(L"CONOUT$", GENERIC_WRITE, FILE_SHARE_WRITE, nullptr, OPEN_EXISTING, 0, nullptr);
     }
 
-    fs::path BuiltGame(const fs::path& root) { return BuildDir(root / s_repoName) / L"runtime" / L"DTRRecomp.exe"; }
+    fs::path BuiltGame(const fs::path& root) { return root / L"DTRRetribution.exe"; }
 
     // --prepare --game=<copy> --out <folder>
-    int PrepareHeadless(const fs::path& game, const fs::path& root)
+    int PrepareHeadless(const fs::path& game, const fs::path& root, Choices c)
     {
         s_headless = true;
         OpenStdout();
         if (root.empty())
         {
-            Print(L"Setup needs --out <folder>: where to build the game.");
+            Print(L"Setup needs --out <folder>: where to install the game.");
             return 1;
         }
-        std::error_code ec;
-        fs::path repo = root / s_repoName;
-        if (fs::exists(repo / L"game" / L"extracted" / L"default.xex", ec) && fs::exists(BuiltGame(root), ec))
-        {
-            std::ifstream marker(BuiltMarker(repo));
-            std::string built;
-            std::getline(marker, built);
-            if (built == DTR_VERSION)
-            {
-                Print(L"progress 1 Already built");
-                return 0;
-            }
-        }
-        Choices c;
         c.source = game;
         c.root = root;
         c.shortcut = false;
+        c.extras = s_extras;
         Install(c);
         return s_installOk ? 0 : 1;
     }
@@ -1234,6 +950,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show)
             return PlayHeadless(args.size() > 1 ? fs::path(args[1]) : fs::path(),
                                 std::vector<std::wstring>(args.begin() + std::min<size_t>(2, args.size()), args.end()));
         bool prepare = false;
+        Choices old;
         fs::path game, out;
         for (size_t i = 0; i < args.size(); i++)
         {
@@ -1241,6 +958,14 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show)
             else if (args[i].rfind(L"--game=", 0) == 0) game = args[i].substr(7);
             else if (args[i] == L"--game" && i + 1 < args.size()) game = args[++i];
             else if (args[i] == L"--out" && i + 1 < args.size()) out = args[++i];
+            else if (args[i] == L"--old-saves" && i + 1 < args.size()) old.oldHdd = args[++i];
+            else if (args[i] == L"--old-settings" && i + 1 < args.size()) old.oldSettings = args[++i];
+            else if (args[i] == L"--link") old.link = true;
+            else if (args[i] == L"--extra" && i + 1 < args.size())
+            {
+                std::wstring problems;
+                AddExtra(args[++i], problems);
+            }
         }
         if (prepare)
         {
@@ -1249,7 +974,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show)
             JOBOBJECT_EXTENDED_LIMIT_INFORMATION limits{};
             limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
             SetInformationJobObject(s_job, JobObjectExtendedLimitInformation, &limits, sizeof(limits));
-            return PrepareHeadless(game, out);
+            return PrepareHeadless(game, out, old);
         }
     }
     CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
@@ -1272,16 +997,13 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show)
     wc.hIcon = LoadIconW(instance, MAKEINTRESOURCEW(1));
     wc.lpszClassName = L"DTRSetup";
     RegisterClassW(&wc);
-    // --update <folder>: the launcher's Update button (update and rebuild, then
-    // back to the launcher).
+    // --update <folder>: the launcher's Update button (then back to the launcher).
     int argc = 0;
     LPWSTR* argv = CommandLineToArgvW(GetCommandLineW(), &argc);
     fs::path updateRoot;
     for (int i = 1; i + 1 < argc; i++)
         if (std::wstring(argv[i]) == L"--update")
             updateRoot = argv[i + 1];
-        else if (std::wstring(argv[i]) == L"--repo" && argv[i + 1][0])
-            s_repoName = argv[i + 1];
         else if (std::wstring(argv[i]) == L"--extra")
         {
             std::wstring problems;
@@ -1307,8 +1029,8 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show)
     SendMessageW(name, WM_SETFONT, WPARAM(s_titleFont), TRUE);
     dtr::theme::SetAccent(name);
     Make(L"STATIC",
-         L"Builds the game from your own copy of Dead to Rights Retribution. The build tools are downloaded if they aren't installed; "
-         L"nothing from the game is downloaded.",
+         L"Installs the game from your own copy of Dead to Rights Retribution. Nothing is downloaded, and nothing from the "
+         L"game comes with Setup.",
          0, 76, 40, 548, 32, 0);
 
     // 1. The game
@@ -1335,23 +1057,20 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show)
     dtr::theme::SetDim(Make(L"STATIC", L"", 0, 28, 314, 588, 18, kFree));
 
     // 3. Options
-    Make(L"BUTTON", L"When it's done", BS_GROUPBOX, 12, 346, 616, 86, 0);
+    Make(L"BUTTON", L"When it's done", BS_GROUPBOX, 12, 346, 616, 66, 0);
     HWND sc = Make(L"BUTTON", L"Add a desktop shortcut to the launcher", BS_AUTOCHECKBOX | WS_TABSTOP, 28, 366, 580, 20, kShortcut);
     SendMessageW(sc, BM_SETCHECK, BST_CHECKED, 0);
-    Make(L"BUTTON",
-         L"Free up space: delete the build tools and leftovers (2-4 GB; the next update downloads them again)",
-         BS_AUTOCHECKBOX | WS_TABSTOP, 28, 386, 590, 20, kCleanup);
     Make(L"BUTTON", L"Delete the disc image once it's extracted (the game doesn't need it)",
-         BS_AUTOCHECKBOX | WS_TABSTOP, 28, 406, 580, 20, kDeleteIso);
+         BS_AUTOCHECKBOX | WS_TABSTOP, 28, 386, 580, 20, kDeleteIso);
 
     // Progress and buttons
-    Make(L"STATIC", L"Ready.", SS_LEFTNOWORDWRAP | SS_ENDELLIPSIS, 12, 446, 410, 20, kStatus);
-    Make(L"BUTTON", L"Play", WS_TABSTOP, 434, 441, 90, 28, kPlay);
+    Make(L"STATIC", L"Ready.", SS_LEFTNOWORDWRAP | SS_ENDELLIPSIS, 12, 426, 410, 20, kStatus);
+    Make(L"BUTTON", L"Play", WS_TABSTOP, 434, 421, 90, 28, kPlay);
     ShowWindow(Item(kPlay), SW_HIDE);
-    dtr::theme::SetPrimary(Make(L"BUTTON", L"Install", BS_DEFPUSHBUTTON | WS_TABSTOP, 530, 441, 98, 28, kInstall));
-    Make(PROGRESS_CLASSW, L"", 0, 12, 476, 504, 16, kProgress);
-    Make(L"BUTTON", L"Show details", WS_TABSTOP, 524, 472, 104, 24, kDetails);
-    Make(L"EDIT", L"", WS_BORDER | WS_VSCROLL | ES_MULTILINE | ES_READONLY | ES_AUTOVSCROLL, 12, 504, 616, 228, kLog);
+    dtr::theme::SetPrimary(Make(L"BUTTON", L"Install", BS_DEFPUSHBUTTON | WS_TABSTOP, 530, 421, 98, 28, kInstall));
+    Make(PROGRESS_CLASSW, L"", 0, 12, 456, 504, 16, kProgress);
+    Make(L"BUTTON", L"Show details", WS_TABSTOP, 524, 452, 104, 24, kDetails);
+    Make(L"EDIT", L"", WS_BORDER | WS_VSCROLL | ES_MULTILINE | ES_READONLY | ES_AUTOVSCROLL, 12, 484, 616, 228, kLog);
     SendMessageW(Item(kLog), EM_SETLIMITTEXT, 0, 0);
     UpdateSourceChoice();
     UpdateFreeSpace();
@@ -1363,12 +1082,10 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show)
                  (GetSystemMetrics(SM_CYSCREEN) - (wr.bottom - wr.top)) / 3, 0, 0, SWP_NOSIZE | SWP_NOZORDER);
 
     // Already installed there: offer an update (no disc needed).
-    std::error_code ec;
-    fs::path existing = fs::path(Text(kDir)) / s_repoName;
-    if (fs::exists(existing / L"game" / L"extracted" / L"default.xex", ec))
+    if (HaveGame(Text(kDir)))
     {
         SetWindowTextW(Item(kInstall), L"Update");
-        SetWindowTextW(Item(kStatus), L"Already installed here: Update gets the latest version and rebuilds.");
+        SetWindowTextW(Item(kStatus), L"Already installed here: Update puts this version over it. Saves and settings stay.");
         for (int id : { kFromIso, kFromFolder, kIso, kIsoBrowse, kDeleteIso })
             EnableWindow(Item(id), FALSE);
         SetWindowTextW(Item(kSourceNote), L"Not needed: the game's files are already in this install.");

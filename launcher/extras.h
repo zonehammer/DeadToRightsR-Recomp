@@ -1,13 +1,13 @@
 // The player's own Title Update and DLC files, for Setup and the launcher: telling
 // them apart, and unpacking DLC to where the game looks for it.
 //
-// DLC goes in <hdd>\content\4E4D07F5\00000002, one folder per package (named as the
-// package file), with its name for the game's menus beside it (<folder>.name, UTF-16).
-// The game lists that folder when it starts. <hdd> is game\hdd, or game\hdd_tu1 for
-// the Title Update build (main.cpp). A title update is taken apart by
-// tools\title_update.py and built into the game.
+// DLC goes in hdd/hdd/Content/0000000000000000/4E4D07F5/00000002, one folder per package with its
+// names in .content; the game lists that folder when it starts. A title update goes in assets,
+// beside the disc's files, and the next start builds the game's code with it.
 #pragma once
 #include "stfs.h"
+
+#include <algorithm>
 
 #include <cstdio>
 #include <filesystem>
@@ -71,24 +71,81 @@ namespace dtr::extras
         return f;
     }
 
-    inline fs::path DlcFolder(const fs::path& hdd) { return hdd / L"content" / L"4E4D07F5" / L"00000002"; }
+    // Every player's content is here, one folder per package. .content: its name for people, then the package's own.
+    inline fs::path DlcFolder(const fs::path& hdd)
+    {
+        return hdd / L"hdd" / L"Content" / L"0000000000000000" / L"4E4D07F5" / L"00000002";
+    }
 
     // Unpacks a DLC package. False with f.why set if it can't.
     inline bool AddDlc(File& f, const fs::path& hdd)
     {
         std::error_code ec;
-        const fs::path to = DlcFolder(hdd) / f.path.filename();
+        const std::string own = f.path.filename().string();
         dtr::stfs::Reader package(f.path);
-        fs::remove_all(to, ec);
-        if (!package.Ok() || !package.ExtractTo(to))
+        // Added before, in a folder of any name: put back in the same one.
+        fs::path to = DlcFolder(hdd) / f.path.filename();
+        for (fs::directory_iterator it(DlcFolder(hdd), ec), end; it != end && !ec; it.increment(ec))
+        {
+            std::ifstream names(it->path() / L".content");
+            std::string shown, file;
+            if (std::getline(names, shown) && std::getline(names, file) && file == own)
+                to = it->path();
+        }
+        const fs::path part = to.wstring() + L".part";
+        fs::remove_all(part, ec);
+        if (!package.Ok() || !package.ExtractTo(part))
         {
             f.why = Wide(package.Info().error);
-            fs::remove_all(to, ec);
+            fs::remove_all(part, ec);
             return false;
         }
-        std::ofstream name(DlcFolder(hdd) / (f.path.filename().wstring() + L".name"), std::ios::binary);
+        std::string shown;
         for (char16_t c : package.Info().displayName)
-            name.put(char(c & 0xFF)).put(char(c >> 8));
-        return true;
+            shown += c >= 32 && c < 127 ? char(c) : '_';
+        std::ofstream(part / L".content", std::ios::binary) << (shown.empty() ? own : shown) << "\n" << own << "\n";
+        fs::remove_all(to, ec);
+        fs::rename(part, to, ec);
+        if (ec)
+            f.why = L"its files are in use (is the game running?)";
+        return !ec;
+    }
+
+    inline bool HasTitleUpdate(const fs::path& assets)
+    {
+        std::error_code ec;
+        for (fs::directory_iterator it(assets, ec), end; it != end && !ec; it.increment(ec))
+            if (it->path().filename().wstring().rfind(L"TU_", 0) == 0)
+                return true;
+        return false;
+    }
+
+    // The package beside the disc's files, under a name the game looks for.
+    inline bool AddTitleUpdate(File& f, const fs::path& assets)
+    {
+        char head[2] = {};
+        std::ifstream(f.path, std::ios::binary).read(head, 2);
+        if (head[0] == 'P' && head[1] == 'K')
+        {
+            f.why = L"it's in a zip: unzip it first, then add the file inside";
+            return false;
+        }
+        if (assets.empty())
+        {
+            f.why = L"the game's files weren't found";
+            return false;
+        }
+        std::error_code ec;
+        std::wstring name = f.path.filename().wstring();
+        if (name.rfind(L"TU_", 0) != 0)
+            name = L"TU_" + name;
+        if (!fs::equivalent(f.path, assets / name, ec))
+        {
+            ec.clear();
+            fs::copy_file(f.path, assets / name, fs::copy_options::overwrite_existing, ec);
+        }
+        if (ec)
+            f.why = L"it couldn't be copied to the assets folder";
+        return !ec;
     }
 }

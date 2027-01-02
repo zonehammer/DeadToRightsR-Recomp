@@ -21,13 +21,13 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 -------------------------------------------------------------------------------
-This licence covers the Dead to Rights Retribution Recompiled source code in this repository (runtime/,
-launcher/, tools/, cmake/, config/, ci/ and the patch files in patches/). It does
-not cover:
+This licence covers the Dead to Rights Retribution Recompiled source code in this repository (src/, launcher/,
+tools/ and config/). It does not cover:
 
 - Dead to Rights Retribution itself. The game, its code and its assets belong to their owners and are
   not part of this repository; you need your own copy.
-- The third-party projects used as git submodules, which keep their own
-  licences: XenonRecomp (MIT), Xenia (BSD 3-clause), SDL2 (zlib),
-  Dear ImGui (MIT), FFmpeg (LGPL 2.1) and the NVIDIA Image Scaling shader
-  (MIT, embedded in patches/xenia-dtr.patch with its notice).
+- sdk/, which is Xbox 360 XEX Recomp by TGP482 (https://github.com/TGP482/Xbox360XEXRecomp) with changes for this
+  game. It is under the MIT licence too, with its own copyright: see sdk/LICENSE and sdk/MODIFIED.md.
+- The third-party projects it is built with, which keep their own licences: see sdk/THIRD_PARTY.txt. FFmpeg (LGPL)
+  is used as separate DLL files. The anti-aliasing and scaling shaders in src/dtr/shaders (FXAA and NVIDIA Image
+  Scaling by NVIDIA, SMAA by Jorge Jimenez and others, FSR 1 and CAS by AMD) have their licences at the top of each file.

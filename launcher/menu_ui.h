@@ -310,6 +310,7 @@ namespace dtr::ui
         std::vector<std::wstring> items;
         int value = 0, lo = 0, hi = 100;
         bool on = false;   // a tab: its section is the open one
+        bool wraps = true; // a list: from its first choice back to the last one
         long swatch = -1;  // a button for a colour: the colour
         std::function<void()> changed;   // the value was changed here
         bool dragging = false;
@@ -503,7 +504,10 @@ namespace dtr::ui
         if (d.kind == Kind::Check)
             d.value = !d.value;
         else if (d.kind == Kind::List && !d.items.empty())
-            d.value = (d.value + by + int(d.items.size())) % int(d.items.size());
+        {
+            const int n = int(d.items.size());
+            d.value = d.wraps ? (d.value + by + n) % n : std::clamp(d.value + by, 0, n - 1);
+        }
         else if (d.kind == Kind::Slider)
             d.value = std::clamp(d.value + by * std::max(1, (d.hi - d.lo) / 100), d.lo, d.hi);
         InvalidateRect(h, nullptr, FALSE);

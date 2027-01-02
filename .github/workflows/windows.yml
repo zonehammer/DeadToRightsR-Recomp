@@ -1,6 +1,5 @@
-# Windows build check. Builds the patched XenonRecomp tools and the full runtime,
-# linked against ci/stub_ppc (a stand-in for the generated code), with both
-# supported toolchains. No game files are involved or needed.
+# Builds the programs and Setup on GitHub. No game files are involved or needed: the addresses they are built with
+# are in config/tables (see tools/tables.py), and the game's own code is made on the player's PC.
 name: Windows build
 
 on:
@@ -9,173 +8,113 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
+
+env:
+  # the compiler release 0.3.0 was made and tested with; parts of it ship in Setup
+  LLVM_MINGW: "20261215"
+  LLVM_MINGW_SHA256: 3a8a99a53ba23f48e8f9c41214e3170a97aeb1b0b7d9dd2eb4e2c514669a2797
 
 jobs:
   build:
-    name: ${{ matrix.toolchain }}
+    name: Windows
     runs-on: windows-latest
-    strategy:
-      fail-fast: false
-      matrix:
-        toolchain: [llvm-mingw, clang-cl]
-
+    permissions:
+      contents: write   # to put Setup into a draft release
     steps:
       - uses: actions/checkout@v4
 
-      - name: Fetch submodules
-        run: python tools/fetch_deps.py
-
-      # The official LLVM with Visual Studio links fine but can't build Xenia's code:
-      # build.py must notice it and use llvm-mingw instead (downloading it).
-      - name: build.py replaces the official LLVM
-        if: matrix.toolchain == 'llvm-mingw'
-        shell: python
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          import os, shutil, subprocess, sys
-          sys.path.insert(0, "tools")
-          import build
-          os.environ["PATH"] = r"C:\Program Files\LLVM\bin" + os.pathsep + os.environ["PATH"]
-          assert build.is_msvc_clang("clang++"), "the runner's LLVM isn't the official one any more"
-          build.replace_msvc_clang()
-          used = shutil.which("clang++")
-          machine = subprocess.run([used, "-dumpmachine"], capture_output=True, text=True).stdout.strip()
-          print(used, machine)
-          assert machine.endswith("windows-gnu"), machine
-
-      - name: Install Ninja
-        run: choco install ninja -y --no-progress
-
-      - name: Install llvm-mingw
-        if: matrix.toolchain == 'llvm-mingw'
+      - name: Install the compiler
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          $rel = Invoke-RestMethod https://api.github.com/repos/mstorsjo/llvm-mingw/releases/latest -Headers @{ Authorization = "Bearer $env:GH_TOKEN" }
-          $asset = $rel.assets | Where-Object { $_.name -like '*-ucrt-x86_64.zip' } | Select-Object -First 1
-          Write-Host "Using $($asset.name)"
-          Invoke-WebRequest $asset.browser_download_url -OutFile llvm-mingw.zip
-          Expand-Archive llvm-mingw.zip -DestinationPath C:\toolchain
-          $bin = (Get-ChildItem C:\toolchain -Directory | Select-Object -First 1).FullName + "\bin"
-          $bin | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding utf8
+          choco install ninja -y --no-progress
+          $name = "llvm-mingw-$env:LLVM_MINGW-ucrt-x86_64"
+          gh release download $env:LLVM_MINGW --repo mstorsjo/llvm-mingw --pattern "$name.zip" --dir $env:RUNNER_TEMP
+          $got = (Get-FileHash "$env:RUNNER_TEMP\$name.zip" -Algorithm SHA256).Hash.ToLower()
+          if ($got -ne $env:LLVM_MINGW_SHA256) { throw "the compiler's download isn't the expected one: $got" }
+          Expand-Archive "$env:RUNNER_TEMP\$name.zip" -DestinationPath C:\toolchain
+          "LLVM_BIN=C:/toolchain/$name/bin" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
 
-      - name: Set up MSVC environment (for clang-cl)
-        if: matrix.toolchain == 'clang-cl'
+      - name: Set up Visual Studio's libraries
         uses: ilammy/msvc-dev-cmd@v1
 
       - name: Configure
         shell: pwsh
         run: |
-          if ('${{ matrix.toolchain }}' -eq 'clang-cl') { $cc = 'clang-cl'; $cxx = 'clang-cl' } else { $cc = 'clang'; $cxx = 'clang++' }
-          & $cxx --version
-          # The runner's Visual Studio can ship a C++ library newer than its own
-          # clang-cl ("STL1000: expected Clang 22 or newer"): let them build together.
-          # (Through CXXFLAGS, which CMake adds to its defaults such as /EHsc.)
-          if ('${{ matrix.toolchain }}' -eq 'clang-cl') { $env:CXXFLAGS = '/D_ALLOW_COMPILER_AND_STL_VERSION_MISMATCH' }
-          cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Release "-DCMAKE_C_COMPILER=$cc" "-DCMAKE_CXX_COMPILER=$cxx" -DDTR_CI_STUB=ON
-
-      - name: Compile the NVIDIA Image Scaling shader
-        if: matrix.toolchain == 'llvm-mingw'
-        run: python tools/check_nis_shader.py
+          cmake --preset release "-DXEX_TABLES=$($PWD.Path -replace '\\','/')/config/tables" `
+            "-DCMAKE_C_COMPILER=$env:LLVM_BIN/clang.exe" "-DCMAKE_CXX_COMPILER=$env:LLVM_BIN/clang++.exe" `
+            -DCMAKE_C_COMPILER_TARGET=x86_64-pc-windows-msvc -DCMAKE_CXX_COMPILER_TARGET=x86_64-pc-windows-msvc `
+            "-DCMAKE_RC_COMPILER=$env:LLVM_BIN/llvm-rc.exe"
 
       - name: Build
         shell: pwsh
         run: |
-          cmake --build build --target XenonAnalyse XenonRecomp DTRRecomp DTRLauncher DTRSetup -- -k 0 2>&1 | Tee-Object -FilePath build.log
-          if ($LASTEXITCODE -ne 0) {
-            # Surface compiler/linker errors as annotations (readable without downloading logs).
-            # GitHub keeps only 10 annotations per step, so pack the unique ones into a few.
-            $lines = Select-String -Path build.log -Pattern 'error:|error\(|FAILED:|undefined' |
-              ForEach-Object { ($_.Line.Trim() -replace '^.*?[\\/]Claudtest1[\\/]Claudtest1[\\/]', '') } |
-              Select-Object -Unique -First 400
-            for ($i = 0; $i -lt $lines.Count; $i += 40) {
-              $chunk = ($lines[$i..([Math]::Min($i + 39, $lines.Count - 1))] -join '%0A')
-              Write-Output ("::error::" + $chunk)
-            }
-            exit 1
+          cmake --build out/build/release --target DTRRetribution DTRLauncher -- -k 0
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          cmake --build out/build/release --target DTRSetup
+
+      - name: Check what is in Setup
+        run: python tools/check_setup.py out/build/release
+
+      - name: The programs start
+        shell: pwsh
+        run: |
+          # Without a game it can only say so, in a window: what counts is that every DLL and import is there.
+          $p = Start-Process out\build\release\DTRRetribution.exe -WorkingDirectory out\build\release -PassThru
+          $done = $p.WaitForExit(15000)
+          if ($done) { Write-Output "ended with $($p.ExitCode)" } else { Write-Output "running"; $p.Kill() }
+          if ($done -and $p.ExitCode -lt -1000) { throw "it crashed or couldn't load" }
+          Get-ChildItem out\build\release\logs -ErrorAction SilentlyContinue | ForEach-Object { Get-Content $_.FullName }
+
+      - name: Pictures of the launcher and Setup
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force pictures | Out-Null
+          foreach ($i in 0..7) {
+            $p = Start-Process out\build\release\DTRLauncher.exe -ArgumentList '--snapshot',"$PWD\pictures\launcher-$i.png",$i -PassThru
+            if (-not $p.WaitForExit(30000)) { $p.Kill(); throw "the launcher hangs at page $i" }
+            if ($p.ExitCode -ne 0) { throw "the launcher's page $i failed: $($p.ExitCode)" }
           }
+          $p = Start-Process out\build\release\DTRSetup.exe -ArgumentList '--snapshot',"$PWD\pictures\setup.png" -PassThru
+          if (-not $p.WaitForExit(30000)) { $p.Kill(); throw "Setup hangs" }
+          if ($p.ExitCode -ne 0) { throw "Setup's picture failed: $($p.ExitCode)" }
 
-      - name: Upload build log
-        if: failure()
-        uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v4
         with:
-          name: build-log-${{ matrix.toolchain }}
-          path: build.log
+          name: pictures
+          path: pictures
+          retention-days: 7
 
-      - name: Smoke test
-        shell: pwsh
-        run: |
-          # With no game present the runtime must start, log, and exit with code 1.
-          # (A windowed app: PowerShell doesn't wait for it, so Start-Process -Wait.)
-          $p = Start-Process build\runtime\DTRRecomp.exe -ArgumentList '--game','no-such-folder','--log','smoke.log' -Wait -PassThru -NoNewWindow
-          if ($p.ExitCode -ne 1) { throw "unexpected exit code $($p.ExitCode)" }
-          Get-Content smoke.log
-          # Physical memory must be mirrored across the 0xA/0xC/0xE views.
-          $p = Start-Process build\runtime\DTRRecomp.exe -ArgumentList '--selftest' -Wait -PassThru -NoNewWindow
-          $selftest = $p.ExitCode
-          Get-Content selftest.log | ForEach-Object { Write-Output "::notice::$_" }
-          if ($selftest -ne 0) { throw "memory self-test failed" }
-          # The same with the fixed-address mapping Wine / Proton get (no placeholders).
-          $env:DTR_NO_PLACEHOLDERS = '1'
-          $p = Start-Process build\runtime\DTRRecomp.exe -ArgumentList '--selftest' -Wait -PassThru -NoNewWindow
-          Remove-Item Env:DTR_NO_PLACEHOLDERS
-          Get-Content selftest.log | ForEach-Object { Write-Output "::notice::(no placeholders) $_" }
-          if ($p.ExitCode -ne 0) { throw "memory self-test without placeholders failed" }
-          & build\thirdparty\XenonRecomp\XenonRecomp\XenonRecomp.exe
-          if ($LASTEXITCODE -ne 0) { throw "XenonRecomp.exe failed to start" }
-
-      - name: Launcher and Setup snapshots
-        if: matrix.toolchain == 'llvm-mingw'
-        continue-on-error: true
-        shell: pwsh
-        run: |
-          # A stand-in game folder so the launcher shows its normal state (Play enabled).
-          New-Item -ItemType Directory -Force build\game\extracted | Out-Null
-          Set-Content build\game\extracted\default.xex 'stand-in'
-          $p = Start-Process build\runtime\DTRLauncher.exe -ArgumentList '--snapshot',"$PWD\launcher.png" -Wait -PassThru
-          Write-Output "launcher snapshot: exit $($p.ExitCode)"
-          $p = Start-Process build\runtime\DTRSetup.exe -ArgumentList '--snapshot',"$PWD\setup.png" -Wait -PassThru
-          Write-Output "setup snapshot: exit $($p.ExitCode)"
-          Remove-Item -Recurse -Force build\game
-
-      - name: Upload snapshots
-        if: matrix.toolchain == 'llvm-mingw'
-        continue-on-error: true
-        uses: actions/upload-artifact@v4
-        with:
-          name: launcher-snapshots
-          path: |
-            launcher.png
-            setup.png
-
-      - name: Upload DTRSetup.exe
-        if: matrix.toolchain == 'llvm-mingw'
-        uses: actions/upload-artifact@v4
-        with:
-          name: DTRSetup
-          path: build/runtime/DTRSetup.exe
-
-      # A release (tag v*) gets DTRSetup.exe attached: it holds nothing from
-      # the game, only the setup that builds from the player's own disc.
-      - name: Attach DTRSetup.exe to the release
-        if: matrix.toolchain == 'llvm-mingw' && startsWith(github.ref, 'refs/tags/v')
+      # Setup goes into the draft release of this version, if there is one. A published release is never touched: its
+      # Setup stays the one that was tested.
+      - name: Put Setup into the draft release
+        if: github.event_name != 'pull_request'
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release view $env:GITHUB_REF_NAME 2>$null
-          if ($LASTEXITCODE -ne 0) { gh release create $env:GITHUB_REF_NAME --title $env:GITHUB_REF_NAME --notes "See the README." }
-          gh release upload $env:GITHUB_REF_NAME build/runtime/DTRSetup.exe --clobber
+          $tag = "v" + (Get-Content VERSION).Trim()
+          $draft = gh release view $tag --json isDraft --jq .isDraft 2>$null
+          if ($draft -eq 'true') { gh release upload $tag out/build/release/DTRSetup.exe --clobber; if ($LASTEXITCODE -ne 0) { exit 1 } }
+          else { Write-Output "no draft of $tag" }
+          exit 0
 
-      - name: Upload recompiler tools
-        if: matrix.toolchain == 'llvm-mingw'
-        uses: actions/upload-artifact@v4
+  linux:
+    name: Linux stays on 0.2.1
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
         with:
-          name: XenonRecomp-FR-windows-x64
-          path: |
-            build/thirdparty/XenonRecomp/XenonRecomp/XenonRecomp.exe
-            build/thirdparty/XenonRecomp/XenonAnalyse/XenonAnalyse.exe
-            thirdparty/XenonRecomp/LICENSE.md
+          fetch-depth: 0
+          fetch-tags: true
+      - name: Version 0.2.1's setup and ours lead to 0.2.1's own build
+        run: |
+          python3 tools/setup_linux.py --help
+          # ZoneLauncher reads these lines
+          grep -qE 'Set up and build .+ on Linux' tools/setup_linux.py
+          grep -q 'LINUX_VERSION = "v0.2.1"' tools/setup_linux.py
+          python3 tools/build.py --help | tee out.txt
+          test "$(git describe --tags --exact-match)" = v0.2.1
+          test -f runtime/CMakeLists.txt -o -d runtime

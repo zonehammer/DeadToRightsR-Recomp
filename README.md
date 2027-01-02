@@ -19,9 +19,18 @@
   <a href="https://github.com/zonehammer/DeadToRightsR-Recomp/issues">Report a problem</a>
 </p>
 
+> [!WARNING]
+> **Please read first:** this is a very early test build, so expect bugs, rough edges and things that don't work yet.
+>
+> This recomp, like the others in the series, is made by one person. It's shared as it is, for anyone who'd like to try
+> it, and there are no promises about what gets fixed or added, or when.
+>
+> Clear bug reports are welcome, but the direction of the project is already decided, so please don't send demands or
+> criticism of how it's being done. If it isn't for you yet, that's completely fine. Thanks for understanding, and have fun.
+
 > [!IMPORTANT]
 > **This repository contains no game data.** You need your own copy of Dead to Rights: Retribution
-> for Xbox 360. Setup extracts your disc and builds the game on your PC.
+> for Xbox 360. Setup copies your disc's files, and the first start prepares the game from them on your PC.
 
 ## Screenshots
 
@@ -32,7 +41,7 @@ The launcher:
 | <img src="docs/screenshots/launcher-general.jpg" alt="Launcher, General page"> | <img src="docs/screenshots/launcher-display.jpg" alt="Launcher, Display page"> |
 | <img src="docs/screenshots/launcher-graphics.jpg" alt="Launcher, Graphics page"> | <img src="docs/screenshots/launcher-effects.jpg" alt="Launcher, Effects page"> |
 
-The F1 menu over the running game, and the game itself:
+The F1 menu over the running game, and the game itself (taken in version 0.2.1):
 
 | | |
 |:---:|:---:|
@@ -53,7 +62,8 @@ At 21:9:
 
 | | |
 |---|---|
-| **Frame rate** | 60 by default; 30 (the game's own), 40, 120 and up to your monitor's rate, at the right game speed |
+| **Frame rate** | 60 by default; 30 (the game's own), 40, 120 and up to your monitor's rate. The game's world keeps its original 30 steps a second, with blended pictures in between |
+| **Renderer** | Direct3D 12, Vulkan or Direct3D 11, or picked for you |
 | **Resolution** | 720p, 1440p or 4K |
 | **Ultrawide** | 21:9 and 32:9 with a wider view and nothing stretched, fitted to your screen or window, or chosen by hand (with bars on a 16:9 screen). The HUD and menus keep their shape in the middle. Story scenes are wide too, or stay 16:9 if you prefer |
 | **Field of view** | 60 to 110 degrees (the game's own is 65), changes straight away; cutscenes keep their framing. How much you see while aiming has a slider of its own |
@@ -66,53 +76,57 @@ At 21:9:
 | **Controls** | Controllers with adjustable stick dead zones, vibration, and a controller test |
 | **Cheats** | God mode, one-hit kills, endless ammo and endless focus, all off unless you turn them on |
 | **Launcher and F1 menu** | In the game's own style, with the game's own lettering read from your disc; both work with a controller (Back + Start opens the F1 menu) |
-| **Saves** | Backed up when you start the game |
+| **Saves** | Backed up when you start the game, and brought along from version 0.2.1 |
+| **Going back** | The launcher's Help page takes you back to version 0.2.1 |
 | **DLC** | The GAC Pack, from your own files: GAC Armor Jack, Noir Mode, Stealth Shadow, Action Mode and, with Title Update #1, the missions Assault on the 87th Precinct and Riot Control ([how to add it](#adding-the-gac-pack-and-the-title-update)) |
 | **Languages** | English, French, Spanish and Italian (what the disc has) |
 
 ## Status
 
-**Version 0.2.1.** The game starts, plays, saves and loads. The prologue has been played, all 12 chapters have been
-started and their openings looked at, and the game runs at the same speed at 30, 60 and 120 FPS. Both missions of the GAC
-Pack start and have been played for a few minutes. Nobody has played the game or the missions from start to finish yet, so
-please [report](https://github.com/zonehammer/DeadToRightsR-Recomp/issues) what you find.
+**Version 0.3.0, a very early build on a new base.** Only the early part of chapter 1 has been played by a person on a
+build like this one.
 
-Not tested yet: whole chapters and the bosses, the two missions to their end, long fights at more than 60 FPS, very long
-sessions, a real ultrawide monitor, handheld PCs and Linux.
+Not tested yet: the rest of the game and the bosses, the DLC missions to their end, long sessions, other graphics cards
+than the one it was made on (an RTX 4090), a real ultrawide monitor and handheld PCs.
 
-Known: the 87th Precinct's own mission cards show a green A button, whichever button prompts you use.
+Known: the frame rate can drop in busy fights (from 240 to about 136 to 180 FPS at 4K on that card).
+
+**Linux and Steam Deck:** please stay on version 0.2.1, which `tools/setup_linux.py` still installs. Version 0.3.0 is for
+Windows, and running it through Proton hasn't been tried.
 
 Only the European / US disc with English, French, Spanish and Italian is supported (title ID 4E4D07F5).
 
-## What's new in 0.2.1
+## What's new in 0.3.0
 
-- **Much less work for the graphics card.** Textures and models that hadn't changed were sent to it again every frame. The
-  opening of chapter one, with the news reporter, takes about a third less graphics time, and other levels gain too.
-- **Loading screens keep to your frame rate.** They ran at twice the rate you picked, with V-Sync on or off.
-- The exes' file properties show the right version after an update.
+- **A new base.** The game draws through your PC's own Direct3D or Vulkan. Up to and including 0.2.1 the console's
+  graphics chip was emulated with parts of Xenia, which cost a lot of graphics card time.
+- **Less work for the graphics card.** In the one scene that was measured (the Riot Control fight, 1440p, RTX 4090, before the
+  change to 30 steps a second), the card's load went from 77 to 78% down to 47%, and video memory from 1.6 to 0.7 GB, at a
+  slightly higher frame rate.
+- **The game's world moves at its original 30 steps a second,** and the picture at the frame rate you choose. Above 30 FPS,
+  sidesteps in fist fights were too short. The picture runs up to 1/30 of a second behind, and snow, sparks and the HUD
+  still move at 30.
+- **Police lights flash at the original speed.** They flashed faster the higher the frame rate was.
+- **Button prompts no longer flip** between controller and keyboard when both are in use.
+- **Setup is much simpler.** It no longer compiles the whole program (10 to 30 minutes). The first start prepares the game,
+  from about a minute to a few minutes.
+- **Choose the renderer**, if one gives you trouble.
+- **Go back to version 0.2.1** from the launcher's Help page.
+- New artwork.
 
-## What's new in 0.2.0
-
-- **The GAC Pack works.** In 0.1.0 the game didn't list it.
-- **Title Update #1 can be built in, from your own file**, in the launcher or in Setup. The missions Assault on the 87th
-  Precinct and Riot Control need it.
-- "Videos at 30 FPS" holds 30 only while a film fills the screen. It used to hold the menus and levels as well.
-- Save backups no longer copy the DLC each time (about 610 MB).
-- Setup's new installs build the latest release instead of the newest code.
+Older versions: see the [releases](https://github.com/zonehammer/DeadToRightsR-Recomp/releases).
 
 ## Installing (Windows 10/11, 64-bit)
 
-You need your own Dead to Rights: Retribution disc image, or the folder of an already extracted disc, and about 12 GB of free space
-(the extracted disc takes 6 GB of it), besides the disc image itself.
+You need your own Dead to Rights: Retribution disc image, or the folder of an already extracted disc, and about 8 GB of
+free space besides the disc image itself.
 
 1. Download **DTRSetup.exe** from the
    [latest release](https://github.com/zonehammer/DeadToRightsR-Recomp/releases/latest).
-2. Run it, choose your disc image (or extracted folder) and a folder to install to, and press
-   **Install**. It downloads the build tools it needs (Git, CMake, Ninja, Clang, Python),
-   gets this source code, extracts your disc and builds the game on your PC. The first build
-   takes a while (10-30 minutes).
+2. Run it, choose your disc image (or extracted folder) and a folder to install to, and press **Install**.
 3. Start **Dead to Rights: Retribution Recompiled** from the desktop shortcut: the launcher has the settings,
-   then press **Play**. In game, F1 (or Back + Start on a controller) opens the settings overlay.
+   then press **Play**. The first start prepares the game, which takes from about a minute to a few minutes. In game, F1
+   (or Back + Start on a controller) opens the settings overlay.
 
 ### Adding the GAC Pack and the title update
 
@@ -122,78 +136,67 @@ Both are optional, and neither is included here: you need your own files.
   is in a zip, unpack it first.
 - **Title Update #1**: the package file, or a zip of it. Only the two missions need it.
 
-**In the launcher:** General > DLC and title update > **Add**, and pick your file. The DLC is ready the next time the game
-starts. For the title update the launcher asks first, then closes while Setup builds the game again (10-30 minutes), and
-opens again afterwards.
+**In the launcher:** General > DLC and title update > **Add**, and pick your file. After a title update, the next start
+prepares the game again.
 
 **In a new install:** add both files under "Title update and DLC" in Setup before you press Install.
 
 In the game's main menu they are under **Downloadable Content**: the extras in Evidence locker, the missions in Case files.
 
-The updated game is built in a folder of its own (`build-tu1`) and starts with a copy of your saves, achievements, DLC and
-settings. If you already had the version without the update, it stays as it is, with its own saves: what you play in one
-doesn't show up in the other.
+### Updating, and going back
 
-### Updating
+The launcher's **Check for updates** / **Update now** gets new releases. Coming from version 0.2.1, your saves, settings,
+achievements, DLC and title update come along, and 0.2.1 is kept beside the new version.
 
-The launcher's **Check for updates** / **Update now** gets and builds new releases; your
-saves and settings stay.
+**Help > Go back to version 0.2.1** returns to the older one, with your saves, DLC and title update. If 0.2.1 is no longer
+kept on your PC it has to be built again, which takes as long as its first install did. The launcher says so before it starts.
 
 ## Building by hand
 
-1. Install [Python 3](https://www.python.org/downloads/) (tick "Add python.exe to PATH"),
-   [Git for Windows](https://git-scm.com), CMake and Ninja (`pip install cmake ninja`) and
-   the latest **llvm-mingw** release (`llvm-mingw-<date>-ucrt-x86_64.zip` from
-   [github.com/mstorsjo/llvm-mingw/releases](https://github.com/mstorsjo/llvm-mingw/releases)),
-   unzipped with its `bin` folder on your `PATH`.
-2. Build:
-
-   ```bat
-   git clone --recursive https://github.com/zonehammer/DeadToRightsR-Recomp.git
-   cd DeadToRightsR-Recomp
-   python tools\build.py --iso "D:\path\to\DeadToRightsR.iso"
-   ```
-
-   This extracts the disc into `game\extracted`, recompiles `default.xex` into
-   `generated\ppc` and builds everything.
-3. Run `build\runtime\DTRLauncher.exe` (settings, then Play) or
-   `build\runtime\DTRRecomp.exe`. Problems: include `dtr.log` (next to the exe).
-
-With your own copy of Title Update #1 (the package file, or a zip of it), this builds the updated game into
-`build-tu1`, next to the disc version (the file is only needed the first time):
+You need Visual Studio 2022 with "Desktop development with C++", CMake, Ninja, Python 3 and
+[llvm-mingw 20261215](https://github.com/mstorsjo/llvm-mingw/releases/tag/20261215) (`ucrt-x86_64`). In a Visual Studio x64
+command prompt, with `LLVM` set to llvm-mingw's `bin` folder written with forward slashes:
 
 ```bat
-python tools\build.py --title-update "D:\path\to\title update"
+git clone https://github.com/zonehammer/DeadToRightsR-Recomp.git
+cd DeadToRightsR-Recomp
+cmake --preset release -DXEX_TABLES=%CD:\=/%/config/tables ^
+  -DCMAKE_C_COMPILER=%LLVM%/clang.exe -DCMAKE_CXX_COMPILER=%LLVM%/clang++.exe ^
+  -DCMAKE_C_COMPILER_TARGET=x86_64-pc-windows-msvc -DCMAKE_CXX_COMPILER_TARGET=x86_64-pc-windows-msvc ^
+  -DCMAKE_RC_COMPILER=%LLVM%/llvm-rc.exe
+cmake --build out/build/release --target DTRRetribution DTRLauncher
+cmake --build out/build/release --target DTRSetup
 ```
 
-Its launcher is `build-tu1\runtime\DTRLauncher.exe`, and its saves are in `game\hdd_tu1`.
+This makes `out\build\release\DTRSetup.exe` without any game files, the same way GitHub does
+([windows.yml](.github/workflows/windows.yml)). To change the hooks into the game's code you need your extracted disc in
+`assets`; see [docs/HANDOVER.md](docs/HANDOVER.md).
 
 ## How it works
 
-The game is made native by **static recompilation**: its PowerPC code is translated to C++ and compiled
-for x64, then run on a small runtime that plays the part of the console.
+The game is made native by **static recompilation**: its PowerPC code is translated to C++ and compiled for x64, then run
+on a small runtime that plays the part of the console.
 
-1. `tools/prepare_game.py` extracts the disc into `game/extracted/`.
-2. A patched XenonRecomp translates `default.xex` into C++ files in `generated/ppc/`,
-   guided by `config/DTR_config.toml` and `config/DTR_switch_tables.toml`.
-3. `runtime/` provides what the console did: guest memory, threads and synchronisation,
-   files, input, achievements and the kernel/XAM functions.
-4. The GPU commands the game submits run through Xenia's command processor and shader
-   translator; the game's own sound mix is played with XAudio2.
+1. Setup copies the files of your disc.
+2. The first start translates `default.xex` into C++ and compiles it on your PC, with the compiler Setup brought along, into
+   `DTRRetribution.dll`. No release contains the game's code.
+3. The runtime in `sdk/` provides what the console did: memory, threads, files, input, sound and the system functions. The
+   game's calls to its own Direct3D become calls to Direct3D 12, Vulkan or Direct3D 11.
+4. `src/` has what this port adds: frame rates, mouse aim, field of view, ultrawide, prompts, effects, cheats and the F1 menu.
 
 ## Credits
 
-- [XenonRecomp](https://github.com/hedge-dev/XenonRecomp) (hedge-dev): the recompiler.
-- [Xenia Canary](https://github.com/xenia-canary/xenia-canary): the resolve readback /
-  downscale and the reference for host occlusion queries.
-- [FNC Reborn](https://github.com/whompay/FNCReborn): fixes carried over from Fight Night
-  (vector multiply-add rounding, EDRAM ranges).
-- [Xenia](https://github.com/xenia-project/xenia): GPU and audio emulation, and the
-  reference for the console's behaviour.
-- [SDL2](https://www.libsdl.org/), [Dear ImGui](https://github.com/ocornut/imgui),
-  [FFmpeg](https://ffmpeg.org/), [NVIDIA Image Scaling](https://github.com/NVIDIAGameWorks/NVIDIAImageScaling).
+- [Xbox 360 XEX Recomp](https://github.com/TGP482/Xbox360XEXRecomp) (TGP482): the recompiler and runtime this version is
+  built on. It is in `sdk/`, with changes for this game.
+- [XenonRecomp](https://github.com/hedge-dev/XenonRecomp) (hedge-dev) and [Xenia](https://github.com/xenia-project/xenia) /
+  [Xenia Canary](https://github.com/xenia-canary/xenia-canary): what this port ran on up to version 0.2.1.
+- [SDL](https://www.libsdl.org/), [Dear ImGui](https://github.com/ocornut/imgui), [toml++](https://github.com/marzer/tomlplusplus),
+  [FFmpeg](https://ffmpeg.org/), [DirectX Shader Compiler](https://github.com/microsoft/DirectXShaderCompiler),
+  [LLVM](https://llvm.org/) and [llvm-mingw](https://github.com/mstorsjo/llvm-mingw).
+- FXAA and [NVIDIA Image Scaling](https://github.com/NVIDIAGameWorks/NVIDIAImageScaling) (NVIDIA),
+  [SMAA](https://github.com/iryoku/smaa), and FSR 1 and CAS (AMD).
 
-It is built on the runtime, launcher and tools of the earlier recomps:
+The launcher, the F1 menu and many features come from the earlier recomps:
 [Afro Samurai](https://github.com/zonehammer/AfroSamurai-Recomp),
 [Blades of Time](https://github.com/zonehammer/BladesOfTime-Recomp),
 [Viking: Battle for Asgard](https://github.com/zonehammer/VickingsBFA-Recomp),
@@ -210,7 +213,7 @@ It is built on the runtime, launcher and tools of the earlier recomps:
 ## Legal
 
 The project's own code is released under the [MIT licence](LICENSE); the third-party projects keep their own
-licences. It contains no game code or assets, and the icon, launcher background and banner aren't taken from the
+licences ([list](sdk/THIRD_PARTY.txt)). It contains no game code or assets, and the icon, launcher background and banner aren't taken from the
 game's files (they are AI-generated); the screenshots show the running game. It is intended for people who own a legitimate copy of Dead to Rights: Retribution. It is not
 affiliated with or endorsed by the game's developer or publisher. Dead to Rights: Retribution is a trademark of its
 respective owner.

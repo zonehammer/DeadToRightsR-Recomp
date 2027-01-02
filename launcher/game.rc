@@ -1,0 +1,5 @@
+// The game program's icon and version.
+1 ICON "game.ico"
+#define DTR_VI_DESCRIPTION "Dead to Rights Retribution Recompiled"
+#define DTR_VI_FILENAME    "DTRRetribution.exe"
+#include "versioninfo.rc"

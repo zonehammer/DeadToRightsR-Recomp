@@ -1,83 +1,66 @@
 # Hand-over notes
 
-Dead to Rights: Retribution, disc for USA and Europe (En, Fr, Es, It), title ID 4E4D07F5, media ID 5ECF6978, entry
-829495C8, image base 0x82000000, 692 files. Template: Afro Samurai 0.2.0.
+Dead to Rights: Retribution, disc for USA and Europe (En, Fr, Es, It), title ID 4E4D07F5, media ID 5ECF6978. Since 0.3.0 the
+port is built on Xbox 360 XEX Recomp (`sdk/`, see `sdk/MODIFIED.md`). The notes of the older base are in
+`docs/HANDOVER.md` of tag v0.2.1; its addresses are the same, because the disc's program is.
 
-| Functions hooked | File | Why |
-|---|---|---|
-| sub_8263DE00 | dtr_dlc.cpp | reading the DLC's list: takes one extra word out of a version 4 list (in memory only) |
-| sub_8296AF00 | dtr_fps.cpp | queues a picture for the screen (r3 bits 8 to 11: vblanks after the one before). The game asks for one while it loads, so loading ran at twice the chosen rate; always two now. `DTR_ONE_VBLANK=1`: as it was |
-| sub_828A4828 | dtr_fps.cpp | the game's step: even steps near the wanted rate |
-| sub_8252E4C8 | dtr_movies.cpp | "are there startup logos?" (ffIsIntroSplashAvailable) |
-| sub_82580AB8, sub_8289AF80 | dtr_camera.cpp | mouse 1:1; field of view, aiming view, ultrawide cameras |
-| sub_825C9BA8, sub_825E0A28, sub_825E4A30 | dtr_cheats.cpp | cheats for the one the camera follows; hits; start any chapter (tests) |
-| sub_822903D0 and the filters listed in the file | dtr_effects.cpp | strength of glow, blurs, colours, camera shake |
-| sub_82779D08 | dtr_words.cpp | neutral wording, in memory only |
+## Parts
+- `DTRRetribution.exe`: runtime, hooks and menus, no game code. `DTRRetribution.dll`: the game's code, made on the player's
+  PC at the first start from `default.xex` by `compiler\`. The .dll has to be newer than the .exe and carry its stamp, or it is
+  made again. A title update makes it again too.
+- `src/game`: hooks into the game. `src/dtr`: options, input, prompts, picture, F1 menu. `launcher/`: launcher and Setup.
+- The head of each file in `src/game` says how it works and where the values are.
 
-The head of each file says how it works and where the values are. Prompts: prompts.cpp, dtr_prompt_icons.h.
+| File | What it does |
+|---|---|
+| dtr_world.cpp | the world at 30 steps a second; camera cuts |
+| dtr_fps.cpp | frame rate; things that turn by a set angle a picture (sub_82605950, police lights) |
+| dtr_camera.cpp | mouse 1:1, field of view, aiming view, ultrawide cameras |
+| dtr_cheats.cpp, dtr_effects.cpp, dtr_words.cpp, dtr_movies.cpp, dtr_dlc.cpp | as their names say |
+| dtr_tests.cpp | scripted tests |
 
-Causes worth knowing
-- The game goes by the clock (main loop sub_8291E168, update sub_8291E050), so any frame rate runs at the right speed;
-  walking and turning were measured the same at 30, 60 and 120.
-- V-Sync at half the frame rate would come from pictures shown on every second vblank (`kVblanksPerFrame`, options.cpp).
-- The camera conductor is *(8300EBEC): +444 camera, +848 / +864 where and what it looks at, +884 field of view, +892 shakers.
-- A character: +24 control, +740 health, +1040 / +1044 tilt and turn, +1504 focus.
-- Script functions have a table: function, hash of the name, factory, name.
-- Reconfiguring CMake puts the Xenia patch back: regenerate `patches/xenia-dtr.patch` after any edit there.
-- After a new hook, rebuild `ci/stub_ppc` from the undefined `sub_` symbols (llvm-nm).
+## The world at 30, with pictures in between
+- On a step, every draw's float constants are stored. Each picture shows a mix of the step before and the newest one
+  (`between::at`), so it is up to 1/30 s behind. Without a match a draw uses the newest step's constants.
+- Draws are matched by shaders, primitive, count, start and vertex address. Objects with a place in the world go through
+  `BlendPlaced` (`sdk/runtime/gpu/threaded.cpp`): closest by place and turn. Only view, place and bones are mixed. Light
+  values always come from the newest step: the game picks lights and shadows anew for every object at each step, in any order,
+  and mixing them made shadows flicker.
+- Pieces of one round room share a middle and differ only in their turn, so the turn has to be compared as well.
+- `cut` turns mixing off for a whole step (camera cuts, and the first step after one, which still has the old shot's lights).
+- Motion blur: pixel shader 0x6d07048b0eaacd49, matrix in c5 to c8, scaled by picture time * 30 towards "no movement", which
+  is worked out from the matrix itself.
+- 8306CF3C / 8309FEFC is the frame's seconds, not frames a second. The code for even steps in dtr_fps.cpp takes it for a
+  rate, so it never worked, in 0.2.1 either.
 
-Launcher and F1 menu
-- Pictures in `launcher/art` come from `tools/make_menu_art.py` and the project's artwork. The letters are the game's own,
-  read from the player's disc by `launcher/gameart.h` (font in `Packages/<language>/w_main_world.xen`: 87 pixels, DXT3,
-  not tiled, bytes swapped); without the disc, Arial narrowed. The percent sign is cut off in the game's font and
-  is completed there. None of it is in the repository.
+## Prompts
+`NoteDevice` in `src/dtr/input.cpp`: the shown device changes only after it has been left alone for half a second. With both
+in use, each read used to set one and then the other.
 
-Test switches: `DTR_AUTOPRESS` with `DTR_AUTOPRESS_DELAY`, `DTR_CHAPTER=n` (0 to 11: which chapter a chosen level starts),
-`DTR_DUMP_FRAMES`, `DTR_MOVE_LOG=1`, `DTR_CAMERA_LOG=1`, `DTR_EFFECTS_LOG=1`, `DTR_NO_TEXT_PATCH=1`.
+## Building
+- With the extracted disc in `assets`: `cmake --preset release -DGAME_XEX=default.xex` and the compiler options from the
+  README, then `cmake --build out/build/release`. This also builds the .dll.
+- Without the game (GitHub): `-DXEX_TABLES=<repository>/config/tables`. Those lists hold function addresses only.
+  **After a new hook or a change to `sdk/`**, build with the game and run `python tools/tables.py update
+  generated/game`, or GitHub's build no longer fits. `tables.py check` compares them.
+- `tools/check_setup.py out/build/release` lists what is in Setup, and fails if a licence is missing or something of the game is in it.
+- GitHub puts Setup into the draft release of the version in `VERSION`, never into a published one. `VERSION` and
+  `src/dtr/version.h` have to agree.
 
-Not checked: whole chapters, bosses, fights above 60 FPS, camera shake at 0, sound by ear, long sessions, a real
-ultrawide monitor, handhelds, Linux, clang-cl. One start in over two hundred hung once, without a cause found. On the main menu the
-game's "Save Folder" prompt does nothing: saves always go to `game/hdd`.
+## Updating and going back
+- 0.2.1 updates by checking out the newest release's tag and running its `tools/build.py`. That one downloads
+  `DTRSetup.exe` of the release and runs it with `--prepare`. So every release needs that file from its first minute.
+- On anything but Windows `tools/build.py` switches the source back to v0.2.1 and builds that; `tools/setup_linux.py` is
+  fixed to v0.2.1. ZoneLauncher reads some of its lines: keep "Set up and build ... on Linux", `--dir` and `repo = `.
+- Help > Go back to version 0.2.1 uses the kept copy (`old-0.2.1`, `old-0.2.1-tu1`), or downloads 0.2.1's Setup, checks its
+  SHA-256 and builds it again. Going back by rebuild was tested with the title update, which came along.
 
-## The GAC Pack
+## Switches for tests
+`DTR_OLD_WORLD=1` (world at the picture's rate), `DTRX_NO_BETWEEN=1` (30 without pictures in between), `DTRX_OLD_MIX=1`,
+`DTRX_OLD_CUTS=1`, `DTRX_OLD_SLOW=1`, `DTRX_NO_LATE=1`, `DTR_OLD_TURNING=1`, `DTR_CHAPTER=n`, `DTRX_PRESS`, `DTRX_FRAMES=1`,
+`DTRX_WHERE=1`, `DTRX_VOLUME=n`, `DTR_SETUP_EXE=<file>` (an update with a Setup that is on the PC already).
 
-- Its list (`DTRRDLCGACPACK01_data.bin`) is version 4, with one word more in its head than the disc's program expects,
-  which read "0 entries". `dtr_dlc.cpp` closes the gap. `DTR_NO_DLC_FIX=1` turns that off.
-- The two Case files go back to the title screen. The disc's program looks for `w_dlc_chap01_fetm.xen` and
-  `w_dlc_riot01_fetm.xen` in `d:\Packages`. Giving it the installed files was tried: loading stops in sub_82912048,
-  because they hold classes the program doesn't have (chapter 5FB93691, D4326D90, EB76335D; Riot Control 71AEC420,
-  247AEE0E, 2CCEBFD4, C7361B4C, B97BE7C0, DDB056FE, D4326D90) and newer versions of 54CC3BA6 and 867BD7AC. The online
-  leaderboards' file stops it in the same place. They start in the game with Title Update #1 (next section).
-- "Videos at 30 FPS" counts only films that fill the screen (`VideoFillsScreen` in `fs.cpp`): the menu's backdrop and
-  the screens in the levels are films too, and stay open.
-- 360 FPS runs at about 470 in the menu (a 240 Hz monitor); the game's speed goes by the clock. The other rates hold.
-
-## The title update build
-
-`tools/build.py --title-update [FILE]` (CMake `DTR_TU1`, define `GAME_DTR_TU1`) builds the disc's program with Title Update
-#1 (media ID 5ECF6978) into `build-tu1`, from `config/DTR_TU1_*.toml` and `generated/ppc_tu1`. `tools/title_update.py` takes
-`default.xexp` out of the player's package and checks it; XenonRecomp applies it and writes
-`game/title_update/default_tu1.xex`, which this build loads. Saves and DLC are in `game/hdd_tu1`, copied from `game/hdd` at
-the first start.
-
-- The updated program is 0x1220000 bytes, entry 82971500. 35,774 of the disc's 38,055 functions have the same code at another
-  address. Everybody's function table has one entry fewer before "what they carry" (slot 384 is 380); the other places the
-  hooks use inside objects are the same.
-- Hooks are written with the disc's addresses. `runtime/src/game.h` renames the functions, and `DTR_ADDR(disc, tu1)` gives
-  the data. **A new hook needs its line there**, or in this build it replaces an unrelated function.
-- sub_825E0A28 (hits) became the longer sub_826043E0, found through the same place in the function tables. The list fix
-  (sub_8263DE00) isn't needed: the updated program reads version 4.
-- The launcher's Add button gives a title update to Setup (`--update <folder> --repo <name> --extra <file>`), which builds
-  it. Setup, its `--play` and later updates use `build-tu1` once `game/title_update/default.xexp` is there.
-- The GitHub builds compile only the disc version; build this one by hand after changing a hook.
-
-## What the graphics card is sent
-
-- A write by the game marks up to 256 KB around it as changed (Xenia, `SharedMemory::MemoryInvalidationCallback`; fewer write
-  traps that way). Textures and vertices next to data written every frame were sent and unpacked again every frame.
-- Now each 4 KB page has the hash of what was last sent (`DTRPageContents`), only changed pages are sent, and a texture is
-  unpacked again only if one of its own pages changed (`DTRChangedSince`). `DTROutdate` (prompts) still forces a reload.
-- News reporter scene (chapter 0, 1440p, SMAA, 120 FPS, RTX 4090): 6.2 ms of GPU time a frame before, 4.2 after.
-  `DTR_OLD_UPLOADS=1`: as it was.
-- Left: chapter 7 has one frame of about 54 ms some 30 s in, with and without this. Cause not found.
-- Measure with no other game running, and with `DTR_DUMP_INTERVAL=9999`: the test pictures cause hitches of their own.
+## Not checked
+Anything past the early part of chapter 1 by a person; bosses; long play; other graphics cards than an RTX 4090; real
+ultrawide; handhelds; Proton; an update of an install without the title update. The compiler crashes now and then while the
+first start prepares the game (cause not found); it is tried again by itself.

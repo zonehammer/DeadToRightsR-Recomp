@@ -1,0 +1,8 @@
+// Setup's icon, version and the programs it installs.
+#include <winuser.h>
+CREATEPROCESS_MANIFEST_RESOURCE_ID RT_MANIFEST "launcher.manifest"
+1 ICON "game.ico"
+100 RCDATA "setup-files.zip"
+#define DTR_VI_DESCRIPTION "Dead to Rights Retribution Recompiled Setup"
+#define DTR_VI_FILENAME    "DTRSetup.exe"
+#include "versioninfo.rc"

@@ -6,8 +6,8 @@ body:
     id: version
     attributes:
       label: Version
-      description: Shown in the launcher title and at the top of dtr.log (e.g. 0.2.1).
-      placeholder: "0.2.1"
+      description: Shown in the launcher title and at the top of the log (e.g. 0.3.0).
+      placeholder: "0.3.0"
     validations:
       required: true
   - type: textarea
@@ -36,7 +36,7 @@ body:
     attributes:
       label: Logs
       description: |
-        Drag in the zip from **Report a bug...** in the launcher (DTR-bug-report-*.zip: dtr.log, dtr.ini and system info).
-        Or attach `dtr.log` from next to DTRRecomp.exe. Please run the game once more after the problem before attaching, if it reset the log.
+        Drag in the zip from **Help > Report a bug** in the launcher (DTR-bug-report-*.zip: the logs, dtr.ini and system info).
+        Or attach `logs\DTRRetribution.log` from the folder DTRRetribution.exe is in.
     validations:
       required: true

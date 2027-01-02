@@ -11,7 +11,7 @@ CREATEPROCESS_MANIFEST_RESOURCE_ID RT_MANIFEST "launcher.manifest"
 #endif
 
 // The pictures behind the launcher's page (tools/make_menu_art.py).
-#if !defined(DTR_VI_SETUP)
+#if !defined(DTR_VI_GAME)
 ART_PAGE RCDATA "art/page.jpg"
 ART_BOX RCDATA "art/box.png"
 ART_BAR RCDATA "art/bar.png"
@@ -19,9 +19,9 @@ ART_STROKE RCDATA "art/stroke.png"
 #endif
 
 // Version info (Properties > Details): one .rc serves both the launcher and setup.
-#if defined(DTR_VI_SETUP)
-#define DTR_VI_DESCRIPTION "Dead to Rights Retribution Recompiled Setup"
-#define DTR_VI_FILENAME    "DTRSetup.exe"
+#if defined(DTR_VI_GAME)
+#define DTR_VI_DESCRIPTION "Dead to Rights Retribution Recompiled"
+#define DTR_VI_FILENAME    "DTRRetribution.exe"
 #else
 #define DTR_VI_DESCRIPTION "Dead to Rights Retribution Recompiled Launcher"
 #define DTR_VI_FILENAME    "DTRLauncher.exe"

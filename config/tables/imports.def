@@ -1,0 +1,14 @@
+LIBRARY DTRRetribution.dll
+EXPORTS
+    PPCFuncMappings DATA
+    PPCImports DATA
+    PPCCodeBase DATA
+    PPCCodeEnd DATA
+    PPCImageBase DATA
+    PPCImageEnd DATA
+    PPCEntryPoint DATA
+    PPCBodies DATA
+    PPCExactCallees DATA
+    PPCResumePoints DATA
+    PPCSymbols DATA
+    PPCUpdate DATA

@@ -1,12 +1,6 @@
-// Disk space clean-up shared by Setup and the launcher.
-//
-// An install is <root>\dtr-recomp (the source, the extracted disc in
-// game\extracted, saves in game\hdd, the build in build) plus, for Setup
-// installs, <root>\tools (Git, CMake, Ninja, Clang, Python). Once built, the
-// game only needs build\runtime's programs and game\: the compiler's object
-// files and libraries, the generated C++ and the tools are only needed to
-// build again. Deleting them is safe; the next update downloads the tools and
-// rebuilds from scratch (the slow first build again).
+// Disk space clean-up for the launcher. Once the game has prepared itself, what it made on the
+// way (the C++ and object files in compiler\work) is only needed to prepare it again, and is
+// made afresh then.
 #pragma once
 #include <cstdint>
 #include <filesystem>
@@ -38,75 +32,33 @@ namespace dtr::maintenance
         return total;
     }
 
-    inline bool Lower(const fs::path& p, const wchar_t* ext)
+    // What preparing the game left behind.
+    inline Part Leftovers(const fs::path& dir)
     {
-        std::wstring e = p.extension().wstring();
-        for (auto& c : e)
-            c = wchar_t(towlower(c));
-        return e == ext;
+        Part part{ L"Leftovers from preparing the game (compiler\\work)" };
+        std::error_code ec;
+        const fs::path work = dir / L"compiler" / L"work";
+        if (fs::is_directory(work, ec))
+        {
+            part.bytes = SizeOf(work);
+            part.paths.push_back(work);
+        }
+        return part;
     }
 
-    // Build leftovers in a source folder: object files, libraries, precompiled
-    // headers and the link map under build\ (and build-tu1\), and the generated C++.
-    inline Part Leftovers(const fs::path& repo)
+    // Version 0.2.1's programs, kept by an update from it (tools\build.py) for "Go back to version 0.2.1". Its saves
+    // are in game\hdd, not in here.
+    inline Part OldVersion(const fs::path& repo)
     {
-        Part part{ L"Build leftovers (object files, libraries, generated C++)" };
+        Part part{ L"Version 0.2.1 (going back to it will need a rebuild then)" };
         std::error_code ec;
-        for (const fs::path& build : { repo / L"build", repo / L"build-tu1" })   // the disc's version, the title update's
-        {
-            if (!fs::is_directory(build, ec))
-                continue;
-            for (fs::recursive_directory_iterator it(build, fs::directory_options::skip_permission_denied, ec), end;
-                 it != end; it.increment(ec))
-            {
-                if (!it->is_regular_file(ec))
-                    continue;
-                const fs::path& p = it->path();
-                if (Lower(p, L".obj") || Lower(p, L".o") || Lower(p, L".a") || Lower(p, L".lib") ||
-                    Lower(p, L".pch") || Lower(p, L".map") || Lower(p, L".gch"))
+        if (!repo.empty())
+            for (const wchar_t* name : { L"old-0.2.1", L"old-0.2.1-tu1" })
+                if (fs::is_directory(repo / name, ec))
                 {
-                    part.bytes += it->file_size(ec);
-                    part.paths.push_back(p);
+                    part.bytes += SizeOf(repo / name);
+                    part.paths.push_back(repo / name);
                 }
-            }
-        }
-        for (const fs::path& generated : { repo / L"generated" / L"ppc", repo / L"generated" / L"ppc_tu1" })
-        {
-            if (!fs::is_directory(generated, ec))
-                continue;
-            part.bytes += SizeOf(generated);
-            part.paths.push_back(generated);
-        }
-        return part;
-    }
-
-    // Setup's downloaded tools (<root>\tools, next to the source folder).
-    inline Part Tools(const fs::path& repo)
-    {
-        Part part{ L"Build tools Setup downloaded (Git, CMake, Ninja, Clang, Python)" };
-        std::error_code ec;
-        fs::path tools = repo.parent_path() / L"tools";
-        // Only the folder Setup made: it holds its tool folders.
-        if (fs::is_directory(tools / L"Clang", ec) || fs::is_directory(tools / L"CMake", ec) ||
-            fs::is_directory(tools / L"Python", ec))
-        {
-            part.bytes = SizeOf(tools);
-            part.paths.push_back(tools);
-        }
-        return part;
-    }
-
-    // F8 frame captures and the like (bug report material), next to the game.
-    inline Part Captures(const fs::path& runtimeDir)
-    {
-        Part part{ L"F8 frame captures (frames folder)" };
-        std::error_code ec;
-        fs::path frames = runtimeDir / L"frames";
-        if (fs::is_directory(frames, ec))
-        {
-            part.bytes = SizeOf(frames);
-            part.paths.push_back(frames);
-        }
         return part;
     }
 
